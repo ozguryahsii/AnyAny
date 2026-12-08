@@ -1,0 +1,14 @@
+name: anyany_core
+description: AnyAny tarama motoru - hedef çözümleme, TCP connect tarama, host keşfi, banner ve risk işaretleme. UI'dan bağımsızdır.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+executables:
+  anyany: anyany
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6

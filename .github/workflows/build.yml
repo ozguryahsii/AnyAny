@@ -1,0 +1,96 @@
+name: Build
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Tarama motoru testleri
+        working-directory: packages/anyany_core
+        run: |
+          dart pub get
+          dart analyze
+          dart test
+      - name: Uygulama testleri
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+  macos:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: macOS derlemesi
+        working-directory: app
+        run: flutter build macos --release
+      - name: Paketle
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            app/build/macos/Build/Products/Release/AnyAny.app AnyAny-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AnyAny-macOS
+          path: AnyAny-macOS.zip
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Windows derlemesi
+        working-directory: app
+        run: flutter build windows --release
+      - name: Paketle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path AnyAny | Out-Null
+          Copy-Item -Recurse app/build/windows/x64/runner/Release/* AnyAny/
+          Compress-Archive -Path AnyAny -DestinationPath AnyAny-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AnyAny-Windows
+          path: AnyAny-Windows.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            AnyAny-macOS.zip
+            AnyAny-Windows.zip

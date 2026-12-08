@@ -1,0 +1,366 @@
+/// Tarama motoru. UI ve CLI bu sınıfı kullanır; olaylar [Stream] olarak akar.
+///
+/// Motor yalnızca tarar ve sonucu üretir. Önceki taramalarla karşılaştırma
+/// bilinçli olarak burada yapılmaz; bu iş kayıtlı sonuçlar üzerinden sonradan
+/// yapılır.
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'ipv4.dart';
+import 'models.dart';
+import 'network.dart';
+import 'probe.dart';
+import 'target.dart';
+
+class ScanOptions {
+  const ScanOptions({
+    this.concurrency = 128,
+    this.timeout = const Duration(milliseconds: 1000),
+    this.discoveryTimeout = const Duration(milliseconds: 1200),
+    this.grabBanners = true,
+    this.resolveHostnames = true,
+    this.discoveryPorts = defaultDiscoveryPorts,
+  });
+
+  /// Aynı anda açık tutulacak en fazla bağlantı sayısı.
+  final int concurrency;
+
+  /// Port taramasında bağlantı zaman aşımı.
+  final Duration timeout;
+
+  /// Host keşfinde bağlantı zaman aşımı.
+  final Duration discoveryTimeout;
+  final bool grabBanners;
+  final bool resolveHostnames;
+
+  /// ICMP kullanılamadığı için canlılık bu portlara TCP bağlantısıyla
+  /// anlaşılır. Port açık VEYA bağlantı reddedildi (RST) ise host canlıdır.
+  final List<int> discoveryPorts;
+
+  static const defaultDiscoveryPorts = [
+    80, 443, 22, 445, 139, 135, 3389, 8080, 53, 62078, 5000, 9100, 554, 8443, //
+  ];
+}
+
+enum ScanPhase {
+  resolving('Hedef çözümleniyor'),
+  discovery('Canlı hostlar aranıyor'),
+  portScan('Portlar taranıyor'),
+  finishing('Sonuçlar tamamlanıyor');
+
+  const ScanPhase(this.label);
+  final String label;
+}
+
+sealed class ScanEvent {}
+
+class ScanMessage extends ScanEvent {
+  ScanMessage(this.text);
+  final String text;
+}
+
+class ScanProgress extends ScanEvent {
+  ScanProgress(this.phase, this.done, this.total);
+  final ScanPhase phase;
+  final int done;
+  final int total;
+  double get fraction => total == 0 ? 0 : done / total;
+}
+
+/// Yeni bir host bulundu veya bir host'un bilgisi (port, hostname) değişti.
+class HostUpdated extends ScanEvent {
+  HostUpdated(this.host);
+  final HostResult host;
+}
+
+class ScanFinished extends ScanEvent {
+  ScanFinished(this.report);
+  final ScanReport report;
+}
+
+class ScanFailed extends ScanEvent {
+  ScanFailed(this.message);
+  final String message;
+}
+
+class Scanner {
+  Scanner([this.options = const ScanOptions()]);
+
+  final ScanOptions options;
+  bool _cancelled = false;
+
+  bool get isCancelled => _cancelled;
+
+  /// Taramayı durdurur; o ana kadarki sonuçlarla [ScanFinished] gelir.
+  void cancel() => _cancelled = true;
+
+  /// [target] için taramayı başlatır. [ports] tek port modunda yok sayılır;
+  /// ağ modunda boşsa yalnızca host keşfi yapılır.
+  Stream<ScanEvent> scan(TargetSpec target, List<int> ports) {
+    final controller = StreamController<ScanEvent>();
+    () async {
+      try {
+        await _run(target, ports, controller.add);
+      } on _Failure catch (e) {
+        controller.add(ScanFailed(e.message));
+      } catch (e) {
+        controller.add(ScanFailed('Beklenmeyen hata: $e'));
+      } finally {
+        await controller.close();
+      }
+    }();
+    return controller.stream;
+  }
+
+  Future<void> _run(
+    TargetSpec target,
+    List<int> ports,
+    void Function(ScanEvent) emit,
+  ) async {
+    final startedAt = DateTime.now();
+    final hosts = <String, HostResult>{};
+    var lastProgress = DateTime.fromMillisecondsSinceEpoch(0);
+
+    void progress(ScanPhase phase, int done, int total, {bool force = false}) {
+      final now = DateTime.now();
+      if (force ||
+          done == total ||
+          now.difference(lastProgress).inMilliseconds >= 80) {
+        lastProgress = now;
+        emit(ScanProgress(phase, done, total));
+      }
+    }
+
+    ScanReport report({
+      required int addressesChecked,
+      required int portsScanned,
+      PortResult? single,
+    }) {
+      final list = hosts.values.toList()..sort((a, b) => a.compareByAddress(b));
+      return ScanReport(
+        target: target.input.isEmpty ? '(yerel ağ)' : target.input,
+        startedAt: startedAt,
+        finishedAt: DateTime.now(),
+        hosts: list,
+        portsScanned: portsScanned,
+        addressesChecked: addressesChecked,
+        cancelled: _cancelled,
+        singlePort: single,
+      );
+    }
+
+    var spec = target;
+    if (spec.kind == TargetKind.localNetwork) {
+      progress(ScanPhase.resolving, 0, 1, force: true);
+      final nets = await detectLocalNetworks();
+      if (nets.isEmpty) {
+        throw _Failure(
+            'Bağlı bir yerel ağ bulunamadı. Wi-Fi/Ethernet bağlantını kontrol et.');
+      }
+      emit(ScanMessage('Ağ algılandı: ${nets.first}'));
+      spec = TargetSpec.parse(nets.first.cidr);
+    }
+
+    switch (spec.kind) {
+      case TargetKind.singlePort:
+        progress(ScanPhase.resolving, 0, 1, force: true);
+        final address = await _resolve(spec.host!);
+        final host = HostResult(
+          address: address.address,
+          hostname: spec.isDnsName ? spec.host : null,
+        );
+        hosts[host.address] = host;
+        progress(ScanPhase.portScan, 0, 1, force: true);
+        final result = await probePort(address, spec.port!, options.timeout);
+        if (result.state == PortState.open && options.grabBanners) {
+          result.service =
+              await grabService(address, spec.port!, hostName: spec.host);
+        }
+        host.ports.add(result);
+        if (!spec.isDnsName && options.resolveHostnames) {
+          host.hostname = await reverseLookup(host.address);
+        }
+        emit(HostUpdated(host));
+        progress(ScanPhase.portScan, 1, 1, force: true);
+        emit(ScanFinished(
+            report(addressesChecked: 1, portsScanned: 1, single: result)));
+        return;
+
+      case TargetKind.singleHost:
+        progress(ScanPhase.resolving, 0, 1, force: true);
+        final address = await _resolve(spec.host!);
+        final host = HostResult(
+          address: address.address,
+          hostname: spec.isDnsName ? spec.host : null,
+        );
+        hosts[host.address] = host;
+        if (spec.isDnsName) {
+          emit(ScanMessage('${spec.host} → ${address.address}'));
+        }
+        emit(HostUpdated(host));
+        final hostnameFuture = (!spec.isDnsName && options.resolveHostnames)
+            ? reverseLookup(host.address).then((n) {
+                if (n != null) {
+                  host.hostname = n;
+                  emit(HostUpdated(host));
+                }
+              })
+            : Future<void>.value();
+        await _scanPorts([(address, host, spec.host)], ports, emit, progress);
+        await hostnameFuture;
+        emit(ScanFinished(
+            report(addressesChecked: 1, portsScanned: ports.length)));
+        return;
+
+      case TargetKind.network:
+        final alive = await _discover(spec.addresses, hosts, emit, progress);
+        final hostnameFutures = <Future<void>>[];
+        if (options.resolveHostnames) {
+          for (final h in alive) {
+            hostnameFutures.add(reverseLookup(h.address).then((n) {
+              if (n != null) {
+                h.hostname = n;
+                emit(HostUpdated(h));
+              }
+            }));
+          }
+        }
+        if (ports.isNotEmpty && !_cancelled && alive.isNotEmpty) {
+          await _scanPorts(
+            [for (final h in alive) (InternetAddress(h.address), h, null)],
+            ports,
+            emit,
+            progress,
+          );
+        }
+        progress(ScanPhase.finishing, 0, 1, force: true);
+        await Future.wait(hostnameFutures);
+        emit(ScanFinished(report(
+          addressesChecked: spec.addresses.length,
+          portsScanned: ports.length,
+        )));
+        return;
+
+      case TargetKind.localNetwork:
+        throw StateError('unreachable');
+    }
+  }
+
+  Future<InternetAddress> _resolve(String host) async {
+    try {
+      final list = await resolveHost(host);
+      if (list.isEmpty) throw _Failure('"$host" çözümlenemedi');
+      return list.first;
+    } on _Failure {
+      rethrow;
+    } catch (_) {
+      throw _Failure(
+          '"$host" DNS ile çözümlenemedi. Adı ve internet bağlantını kontrol et.');
+    }
+  }
+
+  /// TCP tabanlı canlı host keşfi.
+  Future<List<HostResult>> _discover(
+    List<Ipv4> addresses,
+    Map<String, HostResult> hosts,
+    void Function(ScanEvent) emit,
+    void Function(ScanPhase, int, int, {bool force}) progress,
+  ) async {
+    final probes = options.discoveryPorts;
+    final hostConcurrency =
+        (options.concurrency ~/ probes.length).clamp(4, 512);
+    var done = 0;
+    final alive = <HostResult>[];
+    progress(ScanPhase.discovery, 0, addresses.length, force: true);
+
+    await _pool<Ipv4>(addresses, hostConcurrency, (ip) async {
+      final address = InternetAddress(ip.toString());
+      final isAlive = await _anyResponds(address, probes);
+      done++;
+      if (isAlive && !_cancelled) {
+        final h = HostResult(address: ip.toString());
+        hosts[h.address] = h;
+        alive.add(h);
+        emit(HostUpdated(h));
+      }
+      progress(ScanPhase.discovery, done, addresses.length);
+    });
+    alive.sort((a, b) => a.compareByAddress(b));
+    return alive;
+  }
+
+  /// Portlardan herhangi biri açık ya da reddediyorsa true; ilk yanıtta döner.
+  Future<bool> _anyResponds(InternetAddress address, List<int> ports) {
+    final completer = Completer<bool>();
+    var pending = ports.length;
+    for (final port in ports) {
+      probePort(address, port, options.discoveryTimeout).then((r) {
+        pending--;
+        if (completer.isCompleted) return;
+        if (r.state != PortState.filtered) {
+          completer.complete(true);
+        } else if (pending == 0) {
+          completer.complete(false);
+        }
+      });
+    }
+    return completer.future;
+  }
+
+  Future<void> _scanPorts(
+    List<(InternetAddress, HostResult, String?)> targets,
+    List<int> ports,
+    void Function(ScanEvent) emit,
+    void Function(ScanPhase, int, int, {bool force}) progress,
+  ) async {
+    final total = targets.length * ports.length;
+    var done = 0;
+    progress(ScanPhase.portScan, 0, total, force: true);
+
+    Iterable<(InternetAddress, HostResult, String?, int)> jobs() sync* {
+      // Portları host'lar arasında dağıt: bir host'a aynı anda yüklenme.
+      for (final port in ports) {
+        for (final t in targets) {
+          yield (t.$1, t.$2, t.$3, port);
+        }
+      }
+    }
+
+    await _pool(jobs(), options.concurrency, (job) async {
+      final (address, host, name, port) = job;
+      final r = await probePort(address, port, options.timeout);
+      if (r.state == PortState.open && !_cancelled) {
+        if (options.grabBanners) {
+          r.service = await grabService(address, port, hostName: name);
+        }
+        host.ports.add(r);
+        emit(HostUpdated(host));
+      }
+      done++;
+      progress(ScanPhase.portScan, done, total);
+    });
+  }
+
+  /// Sınırlı eşzamanlılıkla iş kuyruğu çalıştırır.
+  Future<void> _pool<T>(
+    Iterable<T> items,
+    int concurrency,
+    Future<void> Function(T) task,
+  ) async {
+    final it = items.iterator;
+    Future<void> worker() async {
+      while (!_cancelled && it.moveNext()) {
+        await task(it.current);
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < concurrency; i++) worker()]);
+  }
+}
+
+class _Failure implements Exception {
+  _Failure(this.message);
+  final String message;
+}
