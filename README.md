@@ -100,6 +100,10 @@ değilse betik ne yapman gerektiğini yazıp durur. Xcode'dan kurmak istersen: `
 
 > iPhone'da tarama, uygulama ön plandayken çalışır; ekran kilitlenir veya başka uygulamaya geçersen durur.
 
+### App Store'a yükleme
+
+`./scripts/ios-appstore.sh` App Store'a yüklenecek `.ipa`'yı üretip Transporter'da açar. Adım adım rehber ve sayfa metinleri: [docs/app-store.md](docs/app-store.md). Gizlilik politikası: [PRIVACY.md](PRIVACY.md).
+
 ## Kaynaktan derleme
 
 Gereken: [Flutter](https://docs.flutter.dev/get-started/install) 3.50+ (Dart 3.14+).
