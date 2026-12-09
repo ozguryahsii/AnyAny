@@ -217,11 +217,21 @@ class HostCard extends StatelessWidget {
     required this.host,
     this.initiallyExpanded = false,
     this.scanning = false,
+    this.expectedPorts,
+    this.onToggleExpected,
   });
 
   final HostResult host;
   final bool initiallyExpanded;
   final bool scanning;
+
+  /// Kayıtlı taramalarda: bu host için beklenen portlar. null ise beklenen
+  /// işaretlemesi gösterilmez (Hızlı Tarama).
+  final Set<int>? expectedPorts;
+
+  /// Kayıtlı taramalarda bir portun "beklenen" işaretini değiştirir.
+  /// Hiç beklenen tanımı yoksa beklenmeyen etiketi gösterilmez.
+  final void Function(int port)? onToggleExpected;
 
   @override
   Widget build(BuildContext context) {
@@ -236,113 +246,132 @@ class HostCard extends StatelessWidget {
 
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 5, color: accent),
-            Expanded(
-              child: Theme(
-                data: theme.copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  key: PageStorageKey(host.address),
-                  initiallyExpanded: initiallyExpanded,
-                  shape: const Border(),
-                  collapsedShape: const Border(),
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-                  title: Row(
-                    children: [
-                      SelectableText(
-                        host.address,
-                        style: theme.textTheme.titleMedium
-                            ?.merge(monoStyle)
-                            .copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(width: 12),
-                      if (host.hostname != null &&
-                          host.hostname != host.address)
-                        Flexible(
-                          child: Text(
-                            host.hostname!,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
+      // IntrinsicHeight kullanılmıyor: ExpansionTile + SelectableText'in
+      // "intrinsic" ölçüsü gerçek ölçüden farklı çıkıp taşmaya (release'te
+      // gri kutulara) yol açıyordu. Renk şeridi Stack ile çiziliyor.
+      child: Stack(
+        children: [
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 5,
+            child: ColoredBox(color: accent),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 5),
+            child: Theme(
+              data: theme.copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                key: ValueKey(host.address),
+                initiallyExpanded: initiallyExpanded,
+                shape: const Border(),
+                collapsedShape: const Border(),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                title: Row(
+                  children: [
+                    Text(
+                      host.address,
+                      style: theme.textTheme.titleMedium
+                          ?.merge(monoStyle)
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(width: 12),
+                    if (host.hostname != null && host.hostname != host.address)
+                      Flexible(
+                        child: Text(
+                          host.hostname!,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
                           ),
+                        ),
+                      ),
+                  ],
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      Text(
+                        open.isEmpty
+                            ? (scanning ? 'taranıyor…' : 'açık port yok')
+                            : '${open.length} açık port',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      for (final p in open.take(12))
+                        Text(
+                          '${p.port}',
+                          style: theme.textTheme.bodySmall
+                              ?.merge(monoStyle)
+                              .copyWith(
+                                color: p.risk != null
+                                    ? riskColor(p.riskLevel, theme.colorScheme)
+                                    : theme.colorScheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      if (open.length > 12)
+                        Text(
+                          '+${open.length - 12}',
+                          style: theme.textTheme.bodySmall,
                         ),
                     ],
                   ),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        Text(
-                          open.isEmpty
-                              ? (scanning ? 'taranıyor…' : 'açık port yok')
-                              : '${open.length} açık port',
+                ),
+                trailing: maxRisk == RiskLevel.none
+                    ? null
+                    : RiskChip(
+                        rule: open
+                            .firstWhere((p) => p.riskLevel == maxRisk)
+                            .risk!,
+                        compact: true,
+                      ),
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                children: [
+                  if (open.isEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          'Host canlı ama seçilen portlarda açık servis bulunamadı.',
                           style: theme.textTheme.bodySmall,
                         ),
-                        for (final p in open.take(12))
-                          Text(
-                            '${p.port}',
-                            style: theme.textTheme.bodySmall
-                                ?.merge(monoStyle)
-                                .copyWith(
-                                  color: p.risk != null
-                                      ? riskColor(
-                                          p.riskLevel,
-                                          theme.colorScheme,
-                                        )
-                                      : theme.colorScheme.primary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                          ),
-                        if (open.length > 12)
-                          Text(
-                            '+${open.length - 12}',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                      ],
-                    ),
-                  ),
-                  trailing: maxRisk == RiskLevel.none
-                      ? null
-                      : RiskChip(
-                          rule: open
-                              .firstWhere((p) => p.riskLevel == maxRisk)
-                              .risk!,
-                          compact: true,
-                        ),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  children: [
-                    if (open.isEmpty)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            'Host canlı ama seçilen portlarda açık servis bulunamadı.',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
                       ),
-                    for (final p in open) PortRow(result: p),
-                  ],
-                ),
+                    ),
+                  for (final p in open)
+                    PortRow(
+                      result: p,
+                      expected: expectedPorts?.contains(p.port),
+                      onToggleExpected: onToggleExpected == null
+                          ? null
+                          : () => onToggleExpected!(p.port),
+                    ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
 class PortRow extends StatelessWidget {
-  const PortRow({super.key, required this.result});
+  const PortRow({
+    super.key,
+    required this.result,
+    this.expected,
+    this.onToggleExpected,
+  });
   final PortResult result;
+
+  /// null: beklenen işaretlemesi yok (Hızlı Tarama).
+  final bool? expected;
+  final VoidCallback? onToggleExpected;
 
   @override
   Widget build(BuildContext context) {
@@ -382,6 +411,10 @@ class PortRow extends StatelessWidget {
                       style: theme.textTheme.titleSmall,
                     ),
                     if (result.risk != null) RiskChip(rule: result.risk!),
+                    if (expected == true)
+                      const _Tag('Beklenen', Color(0xFF16A34A)),
+                    if (expected == false)
+                      const _Tag('Beklenmeyen', Color(0xFFF59E0B)),
                   ],
                 ),
                 _ServiceDetails(result: result),
@@ -395,10 +428,45 @@ class PortRow extends StatelessWidget {
                 color: theme.colorScheme.outline,
               ),
             ),
+          if (onToggleExpected != null)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: expected == true
+                  ? 'Beklenen işaretini kaldır'
+                  : 'Bu port burada normal: beklenen olarak işaretle',
+              onPressed: onToggleExpected,
+              icon: Icon(
+                expected == true
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                color: expected == true
+                    ? const Color(0xFF16A34A)
+                    : theme.colorScheme.outline,
+              ),
+            ),
         ],
       ),
     );
   }
+}
+
+class _Tag extends StatelessWidget {
+  const _Tag(this.text, this.color);
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.14),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
+    ),
+  );
 }
 
 /// Sonuçları panoya JSON olarak kopyalar.
