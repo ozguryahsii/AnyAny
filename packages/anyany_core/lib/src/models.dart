@@ -116,10 +116,13 @@ class PortResult {
 }
 
 class HostResult {
-  HostResult({required this.address, this.hostname});
+  HostResult({required this.address, this.hostname, this.nameSource});
 
   final String address;
   String? hostname;
+
+  /// Adın nereden geldiği: "DNS", "mDNS", "NetBIOS".
+  String? nameSource;
   final List<PortResult> ports = [];
 
   List<PortResult> get openPorts =>
@@ -141,6 +144,7 @@ class HostResult {
     final h = HostResult(
       address: j['address']! as String,
       hostname: j['hostname'] as String?,
+      nameSource: j['nameSource'] as String?,
     );
     for (final p in (j['ports'] as List? ?? const [])) {
       h.ports.add(PortResult.fromJson((p as Map).cast<String, Object?>()));
@@ -151,6 +155,7 @@ class HostResult {
   Map<String, Object?> toJson() => {
         'address': address,
         if (hostname != null) 'hostname': hostname,
+        if (nameSource != null) 'nameSource': nameSource,
         'ports': [for (final p in openPorts) p.toJson()],
       };
 }

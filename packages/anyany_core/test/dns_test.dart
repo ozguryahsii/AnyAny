@@ -234,15 +234,19 @@ Interface: 192.168.1.50 --- 0x5
         addresses: spec.addresses,
         responding: ['10.0.0.1', '10.0.0.5'],
         arpTable: {'10.0.0.6', '192.168.9.9'},
+        answeredByName: {'10.0.0.9'},
+        names: {'10.0.0.9': const DeviceName('yazici.local', NameSource.mdns)},
       );
       expect(r.checked, 14);
       expect(r.responding.map((a) => '$a'), ['10.0.0.1', '10.0.0.5']);
-      expect(r.arpOnly.map((a) => '$a'), ['10.0.0.6']);
-      expect(r.free, hasLength(11));
+      expect(r.silent.map((a) => '$a'), ['10.0.0.6', '10.0.0.9']);
+      expect(r.free, hasLength(10));
       expect(r.freeRanges.map((x) => '$x'), [
         '10.0.0.2 – 10.0.0.4',
-        '10.0.0.7 – 10.0.0.14',
+        '10.0.0.7 – 10.0.0.8',
+        '10.0.0.10 – 10.0.0.14',
       ]);
+      expect(r.names['10.0.0.9']!.name, 'yazici.local');
       expect(r.arpChecked, isTrue);
     });
   });

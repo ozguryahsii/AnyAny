@@ -39,7 +39,8 @@ Aynı kutuya yazdığın şeye göre uygun düğmeler etkinleşir:
 
 - **Tara:** yukarıdaki tablo (tek port, host, ağ, yerel ağ).
 - **DNS sorgula** (alan adı ya da IP yazınca): ismi cihazının kendi DNS'inde ve dünyanın farklı ülkelerindeki ~17 herkese açık DNS sunucusunda çözer. Herkes aynı cevabı verdiyse tek satır görünür; farklı cevap veren varsa her cevap ayrı grup olur. Gruba basınca hangi sunucunun (ülke, süre, TTL) o cevabı verdiği açılır. A, AAAA, CNAME, MX, TXT, NS, SOA seçilebilir; IP yazılırsa ters (PTR) sorgu yapılır. Port 53'e çıkılamayan ağlarda Google ve Cloudflare HTTPS üzerinden sorulur. Sorgulanan isim bu sunuculara gider.
-- **Boş IP bul** (ağ yazınca ya da kutu boşken): ağı tarar ve yanıt vermeyen adresleri aralıklar hâlinde listeler, tek tuşla kopyalanır. macOS/Windows'ta işletim sisteminin ARP tablosuna da bakılır; TCP'ye cevap vermeyen ama ağda görünen cihazlar boş sayılmaz. *Yanıt vermemek kesin boş olmak demek değildir* (kapalı cihazlar); IP vermeden önce modem/DHCP listesine de bak.
+- **Boş IP bul** (ağ yazınca ya da kutu boşken): ağı tarar ve yanıt vermeyen adresleri aralıklar hâlinde listeler, tek tuşla kopyalanır. Dolu adreslerin yanında cihaz adı görünür. Yanıt vermeyen adreslere ayrıca mDNS ve NetBIOS ile sorulur; macOS/Windows'ta işletim sisteminin ARP tablosuna da bakılır. Böylece TCP'ye cevap vermeyen ama ağda görünen cihazlar boş sayılmaz.
+- **Cihaz adları** (tüm platformlar, ağ taramasında da): önce ters DNS, bulunamazsa cihaza doğrudan mDNS (Bonjour: Apple cihazlar, yazıcılar…), sonra NetBIOS (Windows PC, NAS) sorulur. *Yanıt vermemek kesin boş olmak demek değildir* (kapalı cihazlar); IP vermeden önce modem/DHCP listesine de bak.
 
 ### Kayıtlı Taramalar
 
@@ -140,6 +141,7 @@ packages/anyany_core/   Tarama motoru (yalnızca dart:io) + CLI
   lib/src/dns.dart        Kendi DNS istemcimiz (UDP/TCP, DoH yedeği)
   lib/src/dns_check.dart  DNS sunucu listesi, paralel sorgu, gruplama
   lib/src/free_ips.dart   Boş IP hesabı ve ARP tablosu okuma
+  lib/src/names.dart      Cihaz adı: ters DNS, mDNS, NetBIOS
 app/                    Flutter uygulaması (macOS, Windows, iOS, Android)
 design/                 Simge kaynağı (SVG) ve ekran görüntüleri
 ```

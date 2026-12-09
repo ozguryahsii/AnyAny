@@ -69,8 +69,7 @@ class FreeIpView extends StatelessWidget {
                   [
                     '$network · ${r.checked} adres',
                     '${r.responding.length} yanıt verdi',
-                    if (r.arpOnly.isNotEmpty)
-                      '${r.arpOnly.length} yalnızca ARP\'ta görüldü',
+                    if (r.silent.isNotEmpty) '${r.silent.length} sessiz cihaz',
                   ].join(' · '),
                   style: theme.textTheme.bodySmall,
                 ),
@@ -87,13 +86,14 @@ class FreeIpView extends StatelessWidget {
                     Expanded(
                       child: Text(
                         r.arpChecked
-                            ? 'Yanıt vermeyen ama ağda MAC adresiyle görünen '
-                                  'cihazlar boş sayılmadı. Kapalı olan '
+                            ? 'Yanıt vermeyen ama ağda görünen (ARP, mDNS, '
+                                  'NetBIOS) cihazlar boş sayılmadı. Kapalı olan '
                                   'cihazlar yine de boş görünebilir; IP '
                                   'vermeden önce modem/DHCP listesine de bak.'
                             : 'Ağın ARP tablosu okunamadı (iPhone ve '
-                                  'Android buna izin vermiyor). Kapalı ya da '
-                                  'bağlantıları '
+                                  'Android buna izin vermiyor); mDNS / NetBIOS '
+                                  'cevabı verenler yine de boş sayılmadı. '
+                                  'Kapalı ya da bağlantıları '
                                   'sessizce düşüren cihazlar boş görünebilir; '
                                   'IP vermeden önce modem/DHCP listesine de bak.',
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -142,12 +142,15 @@ class FreeIpView extends StatelessWidget {
             title: 'Dolu: yanıt veren ${r.responding.length} adres',
             icon: Icons.devices_rounded,
             addresses: r.responding,
+            names: r.names,
           ),
-        if (r.arpOnly.isNotEmpty)
+        if (r.silent.isNotEmpty)
           _AddressList(
-            title: 'Dolu: yalnızca ARP\'ta görülen ${r.arpOnly.length} adres',
+            title:
+                'Dolu: sessiz ${r.silent.length} cihaz (ARP / mDNS / NetBIOS)',
             icon: Icons.visibility_off_rounded,
-            addresses: r.arpOnly,
+            addresses: r.silent,
+            names: r.names,
           ),
       ],
     );
@@ -159,11 +162,13 @@ class _AddressList extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.addresses,
+    required this.names,
   });
 
   final String title;
   final IconData icon;
   final List<Ipv4> addresses;
+  final Map<String, DeviceName> names;
 
   @override
   Widget build(BuildContext context) {
@@ -180,17 +185,49 @@ class _AddressList extends StatelessWidget {
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           expandedCrossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Wrap(
-              spacing: 14,
-              runSpacing: 6,
-              children: [
-                for (final a in addresses)
-                  Text(
-                    '$a',
-                    style: theme.textTheme.bodySmall?.merge(monoStyle),
-                  ),
-              ],
-            ),
+            for (final a in addresses)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 118,
+                      child: Text(
+                        '$a',
+                        style: theme.textTheme.bodySmall
+                            ?.merge(monoStyle)
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    Expanded(
+                      child: names['$a'] == null
+                          ? Text(
+                              '—',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.outline,
+                              ),
+                            )
+                          : Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: names['$a']!.name,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                  TextSpan(
+                                    text: '  ${names['$a']!.source.label}',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.outline,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),

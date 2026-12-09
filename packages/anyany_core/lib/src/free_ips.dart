@@ -9,14 +9,16 @@ library;
 import 'dart:io';
 
 import 'ipv4.dart';
+import 'names.dart';
 
 class FreeIpResult {
   FreeIpResult({
     required this.checked,
     required this.responding,
-    required this.arpOnly,
+    required this.silent,
     required this.free,
     required this.arpChecked,
+    this.names = const {},
   });
 
   /// Kontrol edilen adres sayısı.
@@ -25,8 +27,12 @@ class FreeIpResult {
   /// TCP ile yanıt veren adresler.
   final List<Ipv4> responding;
 
-  /// Yanıt vermeyen ama ARP tablosunda görünen adresler (dolu sayılır).
-  final List<Ipv4> arpOnly;
+  /// TCP'ye yanıt vermeyen ama ağda olduğu anlaşılan adresler (ARP
+  /// tablosunda görünen ya da mDNS/NetBIOS'a cevap veren). Dolu sayılır.
+  final List<Ipv4> silent;
+
+  /// Dolu adreslerin bulunan adları (adres → ad).
+  final Map<String, DeviceName> names;
 
   /// Boş görünen adresler.
   final List<Ipv4> free;
@@ -66,18 +72,20 @@ FreeIpResult computeFreeIps({
   required List<Ipv4> addresses,
   required Iterable<String> responding,
   Set<String>? arpTable,
+  Map<String, DeviceName> names = const {},
+  Set<String> answeredByName = const {},
 }) {
   final alive = responding.map(Ipv4.tryParse).whereType<Ipv4>().toSet();
-  final arp = (arpTable ?? const <String>{})
+  final arp = {...?arpTable, ...answeredByName}
       .map(Ipv4.tryParse)
       .whereType<Ipv4>()
       .toSet();
-  final arpOnly = <Ipv4>[];
+  final silent = <Ipv4>[];
   final free = <Ipv4>[];
   for (final a in addresses) {
     if (alive.contains(a)) continue;
     if (arp.contains(a)) {
-      arpOnly.add(a);
+      silent.add(a);
     } else {
       free.add(a);
     }
@@ -88,9 +96,10 @@ FreeIpResult computeFreeIps({
       for (final a in addresses)
         if (alive.contains(a)) a
     ],
-    arpOnly: arpOnly,
+    silent: silent,
     free: free,
     arpChecked: arpTable != null,
+    names: names,
   );
 }
 

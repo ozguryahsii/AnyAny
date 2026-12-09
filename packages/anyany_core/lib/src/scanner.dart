@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'ipv4.dart';
 import 'models.dart';
+import 'names.dart';
 import 'network.dart';
 import 'probe.dart';
 import 'target.dart';
@@ -180,7 +181,10 @@ class Scanner {
         }
         host.ports.add(result);
         if (!spec.isDnsName && options.resolveHostnames) {
-          host.hostname = await reverseLookup(host.address);
+          final n = await lookupDeviceName(host.address);
+          host
+            ..hostname = n?.name
+            ..nameSource = n?.source.label;
         }
         emit(HostUpdated(host));
         progress(ScanPhase.portScan, 1, 1, force: true);
@@ -201,9 +205,11 @@ class Scanner {
         }
         emit(HostUpdated(host));
         final hostnameFuture = (!spec.isDnsName && options.resolveHostnames)
-            ? reverseLookup(host.address).then((n) {
+            ? lookupDeviceName(host.address).then((n) {
                 if (n != null) {
-                  host.hostname = n;
+                  host
+                    ..hostname = n.name
+                    ..nameSource = n.source.label;
                   emit(HostUpdated(host));
                 }
               })
@@ -216,17 +222,21 @@ class Scanner {
 
       case TargetKind.network:
         final alive = await _discover(spec.addresses, hosts, emit, progress);
-        final hostnameFutures = <Future<void>>[];
-        if (options.resolveHostnames) {
-          for (final h in alive) {
-            hostnameFutures.add(reverseLookup(h.address).then((n) {
+        // Ad: ters DNS, yoksa mDNS, yoksa NetBIOS (aynı anda en fazla 16
+        // cihaz; her biri 3 UDP soketi açar).
+        final hostnameFutures = <Future<void>>[
+          if (options.resolveHostnames)
+            forEachLimited(alive, 16, (h) async {
+              if (_cancelled) return;
+              final n = await lookupDeviceName(h.address);
               if (n != null) {
-                h.hostname = n;
+                h
+                  ..hostname = n.name
+                  ..nameSource = n.source.label;
                 emit(HostUpdated(h));
               }
-            }));
-          }
-        }
+            }),
+        ];
         if (ports.isNotEmpty && !_cancelled && alive.isNotEmpty) {
           await _scanPorts(
             [for (final h in alive) (InternetAddress(h.address), h, null)],

@@ -45,6 +45,10 @@ class _HomeScreenState extends State<HomeScreen> {
   _Mode _mode = _Mode.scan;
   FreeIpResult? _free;
   String? _freeNetwork;
+
+  /// Tarama bitti, sessiz adreslere mDNS/NetBIOS soruluyor.
+  bool _freeProbing = false;
+  int _freeGeneration = 0;
   final _target = TextEditingController();
   late final _customPorts = TextEditingController(
     text: widget.settings.customPorts,
@@ -147,7 +151,11 @@ class _HomeScreenState extends State<HomeScreen> {
     widget.settings
       ..lastProfile = _profile.name
       ..customPorts = _customPorts.text;
-    setState(() => _mode = _Mode.scan);
+    setState(() {
+      _mode = _Mode.scan;
+      _freeGeneration++;
+      _freeProbing = false;
+    });
     await _scan.start(spec, ports, widget.settings.scanOptions());
   }
 
@@ -187,9 +195,11 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!await confirmPublicRange(context, spec.addresses.length)) return;
     }
     final addresses = spec.addresses;
+    final gen = ++_freeGeneration;
     setState(() {
       _mode = _Mode.free;
       _free = null;
+      _freeProbing = false;
       _freeNetwork = spec.input;
     });
     await _scan.start(
@@ -197,15 +207,38 @@ class _HomeScreenState extends State<HomeScreen> {
       const [],
       widget.settings.scanOptions(),
       onFinished: (report) async {
+        if (!mounted || gen != _freeGeneration) return;
+        setState(() => _freeProbing = true);
+        final responding = {for (final h in report.hosts) h.address};
         final arp = await readArpTable();
-        if (!mounted) return;
-        setState(
-          () => _free = computeFreeIps(
+        // TCP'ye yanıt vermeyenlere mDNS / NetBIOS ile sor: cevap veren
+        // cihaz ağdadır ve adını da söyler.
+        final silentNames = await askSilentDevices([
+          for (final a in addresses)
+            if (!responding.contains('$a')) '$a',
+        ], cancelled: () => !mounted || gen != _freeGeneration);
+        if (!mounted || gen != _freeGeneration) return;
+        setState(() {
+          _freeProbing = false;
+          _free = computeFreeIps(
             addresses: addresses,
-            responding: report.hosts.map((h) => h.address),
+            responding: responding,
             arpTable: arp,
-          ),
-        );
+            answeredByName: silentNames.keys.toSet(),
+            names: {
+              for (final h in report.hosts)
+                if (h.hostname != null)
+                  h.address: DeviceName(
+                    h.hostname!,
+                    NameSource.values.firstWhere(
+                      (n) => n.label == h.nameSource,
+                      orElse: () => NameSource.dns,
+                    ),
+                  ),
+              ...silentNames,
+            },
+          );
+        });
       },
     );
   }
@@ -672,6 +705,34 @@ class _HomeScreenState extends State<HomeScreen> {
     if (s.spec == null || s.error != null) return const [];
     if (_mode == _Mode.free) {
       final free = _free;
+      if (_freeProbing) {
+        return [
+          SliverToBoxAdapter(
+            child: Centered(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Row(
+                  children: [
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Yanıt vermeyen adreslere mDNS / NetBIOS ile '
+                        'soruluyor…',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ];
+      }
       if (free == null) return const [];
       return [
         SliverToBoxAdapter(

@@ -152,6 +152,10 @@ void main() {
       addresses: spec.addresses,
       responding: ['192.168.1.1', '192.168.1.10', '192.168.1.80'],
       arpTable: {'192.168.1.20'},
+      names: {
+        '192.168.1.1': const DeviceName('modem.lan', NameSource.dns),
+        '192.168.1.80': const DeviceName('NAS', NameSource.netbios),
+      },
     );
     await tester.pumpWidget(
       host(FreeIpView(result: r, network: '192.168.1.0/24')),
@@ -160,11 +164,16 @@ void main() {
     expect(find.text('250 boş IP'), findsOneWidget);
     expect(find.text('192.168.1.2 – 192.168.1.9'), findsOneWidget);
     expect(find.text('192.168.1.81 – 192.168.1.254'), findsOneWidget);
-    expect(find.textContaining('1 yalnızca ARP'), findsOneWidget);
+    expect(find.textContaining('1 sessiz cihaz'), findsOneWidget);
 
     await tester.tap(find.textContaining('Dolu: yanıt veren'));
     await tester.pumpAndSettle();
     expect(find.text('192.168.1.80'), findsOneWidget);
+    expect(
+      find.textContaining('modem.lan', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text('NAS  NetBIOS', findRichText: true), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
