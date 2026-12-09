@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:anyany_core/anyany_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -59,6 +60,15 @@ class AppSettings extends ChangeNotifier {
 
   String get customPorts => _prefs.getString('customPorts') ?? '22,80,443';
   set customPorts(String v) => _prefs.setString('customPorts', v);
+
+  /// Ayarlardaki değerlerle tarama seçenekleri.
+  ScanOptions scanOptions() => ScanOptions(
+    concurrency: concurrency,
+    timeout: Duration(milliseconds: timeoutMs),
+    discoveryTimeout: Duration(milliseconds: (timeoutMs * 1.2).round()),
+    grabBanners: grabBanners,
+    resolveHostnames: resolveHostnames,
+  );
 
   void resetScanDefaults() {
     _prefs.remove('concurrency');

@@ -1,20 +1,28 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'screens/home_screen.dart';
 import 'screens/splash_screen.dart';
 import 'settings.dart';
+import 'shell.dart';
+import 'store.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = await AppSettings.load();
-  runApp(AnyAnyApp(settings: settings));
+  final store = await SavedStore.open();
+  runApp(AnyAnyApp(settings: settings, store: store));
 }
 
 class AnyAnyApp extends StatefulWidget {
-  const AnyAnyApp({super.key, required this.settings, this.showSplash = true});
+  const AnyAnyApp({
+    super.key,
+    required this.settings,
+    required this.store,
+    this.showSplash = true,
+  });
 
   final AppSettings settings;
+  final SavedStore store;
   final bool showSplash;
 
   @override
@@ -42,9 +50,10 @@ class _AnyAnyAppState extends State<AnyAnyApp> {
                   key: const ValueKey('splash'),
                   onDone: () => setState(() => _splash = false),
                 )
-              : HomeScreen(
+              : AppShell(
                   key: const ValueKey('home'),
                   settings: widget.settings,
+                  store: widget.store,
                 ),
         ),
       ),

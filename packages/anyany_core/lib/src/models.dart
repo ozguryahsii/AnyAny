@@ -22,6 +22,14 @@ class ServiceInfo {
   /// TLS sertifikası özeti (varsa).
   final TlsInfo? tls;
 
+  factory ServiceInfo.fromJson(Map<String, Object?> j) => ServiceInfo(
+        name: j['name'] as String?,
+        banner: j['banner'] as String?,
+        tls: j['tls'] == null
+            ? null
+            : TlsInfo.fromJson((j['tls']! as Map).cast<String, Object?>()),
+      );
+
   Map<String, Object?> toJson() => {
         if (name != null) 'name': name,
         if (banner != null) 'banner': banner,
@@ -56,6 +64,12 @@ class TlsInfo {
     return parts.join(' · ');
   }
 
+  factory TlsInfo.fromJson(Map<String, Object?> j) => TlsInfo(
+        subject: j['subject'] as String? ?? '',
+        issuer: j['issuer'] as String? ?? '',
+        validUntil: DateTime.parse(j['validUntil']! as String),
+      );
+
   Map<String, Object?> toJson() => {
         'subject': subject,
         'issuer': issuer,
@@ -79,6 +93,18 @@ class PortResult {
 
   RiskRule? get risk => state == PortState.open ? riskForPort(port) : null;
   RiskLevel get riskLevel => risk?.level ?? RiskLevel.none;
+
+  factory PortResult.fromJson(Map<String, Object?> j) => PortResult(
+        port: (j['port']! as num).toInt(),
+        state: PortState.values.byName(j['state'] as String? ?? 'open'),
+        latency: j['latencyMs'] == null
+            ? null
+            : Duration(milliseconds: (j['latencyMs']! as num).toInt()),
+        service: j['service'] == null
+            ? null
+            : ServiceInfo.fromJson(
+                (j['service']! as Map).cast<String, Object?>()),
+      );
 
   Map<String, Object?> toJson() => {
         'port': port,
@@ -110,6 +136,17 @@ class HostResult {
 
   int compareByAddress(HostResult other) =>
       compareAddresses(address, other.address);
+
+  factory HostResult.fromJson(Map<String, Object?> j) {
+    final h = HostResult(
+      address: j['address']! as String,
+      hostname: j['hostname'] as String?,
+    );
+    for (final p in (j['ports'] as List? ?? const [])) {
+      h.ports.add(PortResult.fromJson((p as Map).cast<String, Object?>()));
+    }
+    return h;
+  }
 
   Map<String, Object?> toJson() => {
         'address': address,
@@ -143,6 +180,26 @@ class ScanReport {
   final PortResult? singlePort;
 
   Duration get duration => finishedAt.difference(startedAt);
+
+  int get openPortCount => hosts.fold(0, (n, h) => n + h.openPorts.length);
+
+  /// [toJson] çıktısından (ör. kayıtlı geçmiş veya CLI --json) geri okur.
+  factory ScanReport.fromJson(Map<String, Object?> j) => ScanReport(
+        target: j['target'] as String? ?? '',
+        startedAt: DateTime.parse(j['startedAt']! as String),
+        finishedAt: DateTime.parse(j['finishedAt']! as String),
+        hosts: [
+          for (final h in (j['hosts'] as List? ?? const []))
+            HostResult.fromJson((h as Map).cast<String, Object?>()),
+        ],
+        portsScanned: (j['portsPerHost'] as num? ?? 0).toInt(),
+        addressesChecked: (j['addressesChecked'] as num? ?? 0).toInt(),
+        cancelled: j['cancelled'] as bool? ?? false,
+        singlePort: j['singlePort'] == null
+            ? null
+            : PortResult.fromJson(
+                (j['singlePort']! as Map).cast<String, Object?>()),
+      );
 
   Map<String, Object?> toJson() => {
         'tool': 'AnyAny',

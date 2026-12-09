@@ -12,6 +12,7 @@ dependencies:
   anyany_core:
     path: ../packages/anyany_core
   material_ui: ^1.1.0
+  path_provider: ^2.1.0
   shared_preferences: ^2.3.0
 
 dev_dependencies:

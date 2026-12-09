@@ -33,6 +33,16 @@ Tek bir kutuya ne yazarsan ona göre davranır:
 - **Filtreleme / sıralama**, ilerleme çubuğu, durdurma, sonucu **JSON olarak kopyalama**.
 - Açık / koyu tema, ayarlanabilir eşzamanlılık ve zaman aşımı.
 
+### Kayıtlı Taramalar
+
+Hızlı Tarama aklına geleni denediğin yer; **Kayıtlı Taramalar** ise arada bir girip "Tara"ya bastığın, düzenli kontrol ettiğin ağlar ve sunucular içindir (zamanlanmış değil, elle).
+
+- Yeni kayıt ekle ya da Hızlı Tarama'da biten bir taramayı 🔖 ile kaydet (o tarama geçmişin ilk kaydı olur).
+- Her taramadan sonra uygulama **kayıtlı sonuçlar üzerinden** bir öncekiyle karşılaştırır: yeni açılan / kapanan portlar, yeni görülen / yanıt vermeyen cihazlar.
+- **Beklenen port** işaretleme yalnızca burada: açık olması normal olan portları ✓ ile işaretle; sonraki taramalarda işaretsiz açık portlar *beklenmeyen*, işaretli ama kapalı olanlar *beklenen ama kapalı* olarak çıkar.
+- Geçmiş (hedef başına son 30 tarama): herhangi bir taramayı aç, sil ya da iki taramayı seçip karşılaştır.
+- Veriler yalnızca cihazda, tek bir JSON dosyasında tutulur.
+
 ## İndir
 
 Hazır derlemeler GitHub Actions tarafından her push'ta üretilir:
@@ -118,6 +128,7 @@ packages/anyany_core/   Tarama motoru (yalnızca dart:io) + CLI
   lib/src/probe.dart      TCP connect, banner, TLS, ters DNS
   lib/src/ports.dart      Port profilleri ve servis adları
   lib/src/risk.dart       Risk kuralları (veri tablosu)
+  lib/src/diff.dart       İki tarama arasındaki fark (kayıtlı sonuçlardan)
 app/                    Flutter uygulaması (macOS, Windows, iOS, Android)
 design/                 Simge kaynağı (SVG) ve ekran görüntüleri
 ```
@@ -134,8 +145,8 @@ Risk kuralı eklemek için `packages/anyany_core/lib/src/risk.dart` içindeki li
 ## Yol haritası
 
 - [x] Hızlı Tarama: tek port, tek host, ağ, yerel ağ keşfi
-- [ ] Kayıtlı Taramalar: isimli hedefler, tek tuşla tekrar tarama, "beklenen port" işaretleme
-- [ ] Tarama geçmişi (SQLite) ve iki tarama arasında fark (yeni açılan / kapanan portlar)
+- [x] Kayıtlı Taramalar: isimli hedefler, tek tuşla tekrar tarama, "beklenen port" işaretleme
+- [x] Tarama geçmişi ve iki tarama arasında fark (yeni açılan / kapanan portlar)
 - [ ] Dışa aktarma: PDF, HTML, CSV, JSON
 - [x] iPhone (Xcode ile kurulum)
 - [ ] Android sürümü

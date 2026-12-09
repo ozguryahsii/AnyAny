@@ -84,6 +84,60 @@ void main() {
     expect(riskForPort(22), isNull);
   });
 
+  group('ScanReport JSON', () {
+    test('toJson -> fromJson aynı sonucu verir', () {
+      final r = _report({
+        '10.0.0.2': [22, 443],
+        '10.0.0.10': [3389]
+      });
+      r.hosts.first.hostname = 'sunucu';
+      r.hosts.first.ports.first.service =
+          const ServiceInfo(name: 'ssh', banner: 'SSH-2.0-Test');
+      final back = ScanReport.fromJson(
+          (jsonDecode(jsonEncode(r.toJson())) as Map).cast<String, Object?>());
+      expect(back.hosts.length, 2);
+      expect(back.hosts.first.hostname, 'sunucu');
+      expect(back.hosts.first.openPorts.map((p) => p.port), [22, 443]);
+      expect(back.hosts.first.openPorts.first.service!.banner, 'SSH-2.0-Test');
+      expect(back.openPortCount, 3);
+      expect(back.startedAt, r.startedAt);
+    });
+  });
+
+  group('ScanDiff', () {
+    test('yeni açılan, kapanan, gelen ve giden hostlar', () {
+      final old = _report({
+        '10.0.0.2': [22, 80],
+        '10.0.0.3': [445],
+      });
+      final now = _report({
+        '10.0.0.2': [22, 443],
+        '10.0.0.9': [23],
+      });
+      final d = ScanDiff.compare(old, now);
+      expect(d.newlyOpened.map((c) => '${c.address}:${c.port.port}'),
+          ['10.0.0.2:443', '10.0.0.9:23']);
+      expect(
+          d.closed.map((c) => '${c.address}:${c.port.port}'), ['10.0.0.2:80']);
+      expect(d.hostsAppeared.map((h) => h.address), ['10.0.0.9']);
+      expect(d.hostsDisappeared.map((h) => h.address), ['10.0.0.3']);
+      expect(d.changeCount, 5);
+      expect(d.unexpected, isEmpty, reason: 'beklenen tanımlanmadı');
+    });
+
+    test('beklenen portlar', () {
+      final r = _report({
+        '10.0.0.2': [22, 443, 3306],
+      });
+      final d = ScanDiff.compare(r, r, expected: {
+        '10.0.0.2': {22, 443, 8443},
+      });
+      expect(d.hasChanges, isFalse);
+      expect(d.unexpected.map((c) => c.port.port), [3306]);
+      expect(d.missingExpected, [('10.0.0.2', 8443)]);
+    });
+  });
+
   group('identify', () {
     ServiceInfo id(int port, String s) => identify(port, latin1.encode(s));
     test('ssh', () {
@@ -208,4 +262,22 @@ void main() {
       expect(r.cancelled, isTrue);
     });
   });
+}
+
+ScanReport _report(Map<String, List<int>> hosts, {DateTime? at}) {
+  final t = at ?? DateTime(2026, 1, 1);
+  return ScanReport(
+    target: '10.0.0.0/24',
+    startedAt: t,
+    finishedAt: t.add(const Duration(seconds: 3)),
+    portsScanned: 100,
+    addressesChecked: 254,
+    hosts: [
+      for (final e in hosts.entries)
+        HostResult(address: e.key)
+          ..ports.addAll([
+            for (final p in e.value) PortResult(port: p, state: PortState.open),
+          ]),
+    ],
+  );
 }

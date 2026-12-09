@@ -30,12 +30,17 @@ class ScanController extends ChangeNotifier {
   double? get fraction =>
       total == 0 ? (running ? null : 0) : (done / total).clamp(0, 1);
 
+  void Function(ScanReport report)? _onFinished;
+
+  /// [onFinished] yalnızca tarama hatasız ve durdurulmadan biterse çağrılır.
   Future<void> start(
     TargetSpec target,
     List<int> ports,
-    ScanOptions options,
-  ) async {
+    ScanOptions options, {
+    void Function(ScanReport report)? onFinished,
+  }) async {
     await stop();
+    _onFinished = onFinished;
     _scanner = Scanner(options);
     spec = target;
     running = true;
@@ -72,6 +77,7 @@ class ScanController extends ChangeNotifier {
         for (final h in r.hosts) {
           _hosts[h.address] = h;
         }
+        if (!r.cancelled) _onFinished?.call(r);
       case ScanFailed(message: final m):
         error = m;
     }

@@ -4,18 +4,30 @@ import 'package:anyany_core/anyany_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../scan_controller.dart';
+import '../store.dart';
 import '../settings.dart';
 import '../theme.dart';
+import '../widgets/app_bar.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/saved_dialogs.dart';
 import '../widgets/results.dart';
 
 enum _SortBy { address, openPorts, risk }
 
 /// Hızlı Tarama: aklına ne gelirse yazıp baktığın ekran.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.settings});
+  const HomeScreen({
+    super.key,
+    required this.settings,
+    required this.store,
+    this.onOpenSaved,
+  });
 
   final AppSettings settings;
+  final SavedStore store;
+
+  /// Kayıtlı taramaya eklendikten sonra o kaydı açar.
+  final void Function(SavedTarget target)? onOpenSaved;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -124,18 +136,36 @@ class _HomeScreenState extends State<HomeScreen> {
     widget.settings
       ..lastProfile = _profile.name
       ..customPorts = _customPorts.text;
-    final s = widget.settings;
-    await _scan.start(
-      spec,
-      ports,
-      ScanOptions(
-        concurrency: s.concurrency,
-        timeout: Duration(milliseconds: s.timeoutMs),
-        discoveryTimeout: Duration(milliseconds: (s.timeoutMs * 1.2).round()),
-        grabBanners: s.grabBanners,
-        resolveHostnames: s.resolveHostnames,
-      ),
+    await _scan.start(spec, ports, widget.settings.scanOptions());
+  }
+
+  /// Biten taramayı, ilk geçmiş kaydı olarak Kayıtlı Taramalar'a ekler.
+  Future<void> _saveCurrent() async {
+    final report = _scan.report;
+    final spec = _scan.spec;
+    if (report == null || spec == null) return;
+    final saved = await showSavedTargetDialog(
+      context,
+      widget.store,
+      initialTarget: spec.input,
+      initialProfile: _profile,
+      initialCustomPorts: _customPorts.text,
+      firstReport: report,
     );
+    if (saved == null || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('"${saved.name}" kayıtlı taramalara eklendi'),
+          action: widget.onOpenSaved == null
+              ? null
+              : SnackBarAction(
+                  label: 'Aç',
+                  onPressed: () => widget.onOpenSaved!(saved),
+                ),
+        ),
+      );
   }
 
   void _snack(String text) {
@@ -151,58 +181,15 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
-        title: Row(
-          children: [
-            Image.asset('assets/mascot.png', width: 34, height: 34),
-            const SizedBox(width: 10),
-            const Text('AnyAny', style: TextStyle(fontWeight: FontWeight.w800)),
-            if (MediaQuery.sizeOf(context).width >= 520) ...[
-              const SizedBox(width: 10),
-              Text(
-                'Hızlı Tarama',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 15,
-                ),
-              ),
-            ],
-          ],
-        ),
-        actions: [
-          ListenableBuilder(
-            listenable: widget.settings,
-            builder: (context, _) {
-              final dark = Theme.of(context).brightness == Brightness.dark;
-              return IconButton(
-                tooltip: dark ? 'Açık tema' : 'Koyu tema',
-                icon: Icon(
-                  dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-                ),
-                onPressed: () => widget.settings.themeMode = dark
-                    ? ThemeMode.light
-                    : ThemeMode.dark,
-              );
-            },
-          ),
-          IconButton(
-            tooltip: 'Tarama ayarları',
-            icon: const Icon(Icons.tune_rounded),
-            onPressed: () => SettingsSheet.show(context, widget.settings),
-          ),
-          IconButton(
-            tooltip: 'Hakkında',
-            icon: const Icon(Icons.info_outline_rounded),
-            onPressed: () => showAbout(context),
-          ),
-          const SizedBox(width: 8),
-        ],
+        title: brandTitle(),
+        actions: commonActions(context, widget.settings),
       ),
       body: ListenableBuilder(
         listenable: _scan,
         builder: (context, _) => CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
-              child: _Centered(
+              child: Centered(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -455,6 +442,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPressed: () => copyReportJson(context, s.report!),
                   ),
                 ],
+                if (!s.running && s.report != null && !s.report!.cancelled)
+                  IconButton(
+                    tooltip: 'Kayıtlı taramalara ekle',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.bookmark_add_outlined, size: 20),
+                    onPressed: _saveCurrent,
+                  ),
               ],
             ),
             const SizedBox(height: 10),
@@ -509,7 +503,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (r == null) return const [];
       return [
         SliverToBoxAdapter(
-          child: _Centered(
+          child: Centered(
             child: Padding(
               padding: const EdgeInsets.only(top: 12),
               child: SinglePortCard(host: s.report!.hosts.first, result: r),
@@ -551,7 +545,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final toolbar = SliverToBoxAdapter(
-      child: _Centered(
+      child: Centered(
         child: Padding(
           padding: const EdgeInsets.only(top: 16, bottom: 8),
           child: Wrap(
@@ -620,7 +614,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return [
         toolbar,
         SliverToBoxAdapter(
-          child: _Centered(
+          child: Centered(
             child: Padding(
               padding: const EdgeInsets.all(32),
               child: Column(
@@ -648,7 +642,7 @@ class _HomeScreenState extends State<HomeScreen> {
       SliverList.separated(
         itemCount: hosts.length,
         separatorBuilder: (_, _) => const SizedBox(height: 8),
-        itemBuilder: (context, i) => _Centered(
+        itemBuilder: (context, i) => Centered(
           child: HostCard(
             key: ValueKey(hosts[i].address),
             host: hosts[i],
@@ -658,25 +652,5 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     ];
-  }
-}
-
-/// İçeriği geniş ekranlarda ortalar ve yatay boşluk verir.
-class _Centered extends StatelessWidget {
-  const _Centered({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1000),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: SizedBox(width: double.infinity, child: child),
-        ),
-      ),
-    );
   }
 }

@@ -1,8 +1,16 @@
 import 'package:anyany/main.dart';
+
+import 'dart:io';
+
 import 'package:anyany/settings.dart';
+import 'package:anyany/store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+SavedStore tempStore() => SavedStore(
+  File('${Directory.systemTemp.createTempSync('anyany').path}/kayit.json'),
+);
 
 void main() {
   Future<AppSettings> settings({bool accepted = true}) async {
@@ -11,7 +19,9 @@ void main() {
   }
 
   testWidgets('açılış ekranı kendiliğinden kaybolur', (tester) async {
-    await tester.pumpWidget(AnyAnyApp(settings: await settings()));
+    await tester.pumpWidget(
+      AnyAnyApp(store: tempStore(), settings: await settings()),
+    );
     expect(find.text('geçmek için tıkla'), findsOneWidget);
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 500));
@@ -23,7 +33,9 @@ void main() {
 
   testWidgets('ilk açılışta yetki uyarısı çıkar', (tester) async {
     final s = await settings(accepted: false);
-    await tester.pumpWidget(AnyAnyApp(settings: s, showSplash: false));
+    await tester.pumpWidget(
+      AnyAnyApp(store: tempStore(), settings: s, showSplash: false),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Sadece yetkili olduğun sistemleri tara'), findsOneWidget);
     await tester.tap(find.text('Anladım, kabul ediyorum'));
@@ -36,7 +48,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      AnyAnyApp(settings: await settings(), showSplash: false),
+      AnyAnyApp(
+        store: tempStore(),
+        settings: await settings(),
+        showSplash: false,
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -65,7 +81,11 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      AnyAnyApp(settings: await settings(), showSplash: false),
+      AnyAnyApp(
+        store: tempStore(),
+        settings: await settings(),
+        showSplash: false,
+      ),
     );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '192.168.1.0/24');
@@ -78,7 +98,9 @@ void main() {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(AnyAnyApp(settings: await settings()));
+    await tester.pumpWidget(
+      AnyAnyApp(store: tempStore(), settings: await settings()),
+    );
     await tester.pump(const Duration(milliseconds: 600));
     // Arka plan tüm ekranı kaplamalı (önceden sol üste küçülüyordu).
     final background = find.byWidgetPredicate(
