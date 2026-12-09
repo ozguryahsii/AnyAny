@@ -1,1 +1,8 @@
 #include "Generated.xcconfig"
+
+// Uygulama kimliği. Başka bir Apple hesabı aldıysa scripts/ios-xcode.sh
+// ANYANY_BUNDLE_ID ile değiştirir (Signing.xcconfig içine yazar).
+ANYANY_BUNDLE_ID = dev.anyany.anyany
+
+// İmza ekibi: scripts/ios-xcode.sh bu Mac'e göre oluşturur, git'e girmez.
+#include? "Signing.xcconfig"
