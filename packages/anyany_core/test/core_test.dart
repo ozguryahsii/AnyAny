@@ -6,6 +6,15 @@ import 'package:anyany_core/anyany_core.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('çok büyük CIDR liste kurulmadan reddedilir (yazarken /2 donmasın)', () {
+    final sw = Stopwatch()..start();
+    for (final p in ['/0', '/1', '/2', '/8', '/15']) {
+      expect(() => TargetSpec.parse('10.0.0.0$p'), throwsFormatException);
+    }
+    expect(sw.elapsedMilliseconds, lessThan(500));
+    expect(TargetSpec.parse('10.0.0.0/16').addresses, hasLength(65534));
+  });
+
   group('TargetSpec.parse', () {
     test('boş -> yerel ağ', () {
       expect(TargetSpec.parse('  ').kind, TargetKind.localNetwork);

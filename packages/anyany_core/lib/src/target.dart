@@ -90,8 +90,11 @@ class TargetSpec {
       if (base == null || prefix == null || prefix < 0 || prefix > 32) {
         throw const FormatException('Geçersiz CIDR (örn. 192.168.1.0/24)');
       }
+      // Boyut, liste kurulmadan önce kontrol edilir: "/2" yazarken bir
+      // milyar adreslik liste kurmaya çalışıp donmasın.
+      final size = 1 << (32 - prefix);
+      _checkSize(prefix >= 31 ? size : size - 2);
       final hosts = Ipv4.cidrHosts(base, prefix);
-      _checkSize(hosts.length);
       return TargetSpec._(
           kind: TargetKind.network, input: input, addresses: hosts);
     }

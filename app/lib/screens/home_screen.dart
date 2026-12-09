@@ -3,16 +3,22 @@ import 'dart:io';
 import 'package:anyany_core/anyany_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../dns_controller.dart';
 import '../scan_controller.dart';
 import '../store.dart';
 import '../settings.dart';
 import '../theme.dart';
 import '../widgets/app_bar.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/dns_view.dart';
+import '../widgets/free_ip_view.dart';
 import '../widgets/saved_dialogs.dart';
 import '../widgets/results.dart';
 
 enum _SortBy { address, openPorts, risk }
+
+/// Son basılan düğme: sonuç alanında ne gösterileceği.
+enum _Mode { scan, dns, free }
 
 /// Hızlı Tarama: aklına ne gelirse yazıp baktığın ekran.
 class HomeScreen extends StatefulWidget {
@@ -35,6 +41,10 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final _scan = ScanController();
+  final _dns = DnsController();
+  _Mode _mode = _Mode.scan;
+  FreeIpResult? _free;
+  String? _freeNetwork;
   final _target = TextEditingController();
   late final _customPorts = TextEditingController(
     text: widget.settings.customPorts,
@@ -71,6 +81,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _scan.dispose();
+    _dns.dispose();
     _target.dispose();
     _customPorts.dispose();
     _filter.dispose();
@@ -136,7 +147,67 @@ class _HomeScreenState extends State<HomeScreen> {
     widget.settings
       ..lastProfile = _profile.name
       ..customPorts = _customPorts.text;
+    setState(() => _mode = _Mode.scan);
     await _scan.start(spec, ports, widget.settings.scanOptions());
+  }
+
+  /// DNS sorgusu yapılabilecek isim/IP (ip:port'ta port yok sayılır).
+  String? _dnsName(TargetSpec? spec) =>
+      spec != null &&
+          (spec.kind == TargetKind.singleHost ||
+              spec.kind == TargetKind.singlePort)
+      ? spec.host
+      : null;
+
+  Future<void> _startDns() async {
+    final name = _dnsName(_parsedTarget().$1);
+    if (name == null) {
+      return _snack('DNS sorgusu için bir alan adı ya da IP yaz.');
+    }
+    setState(() => _mode = _Mode.dns);
+    await _dns.start(name);
+  }
+
+  /// Boş IP bulunacak ağ (boş kutu → bağlı olunan ağ).
+  TargetSpec? _freeSpec(TargetSpec? spec) {
+    if (spec == null) return null;
+    if (spec.kind == TargetKind.network) return spec;
+    if (spec.kind == TargetKind.localNetwork && _networks.isNotEmpty) {
+      return TargetSpec.parse(_networks.first.cidr);
+    }
+    return null;
+  }
+
+  Future<void> _startFree() async {
+    final spec = _freeSpec(_parsedTarget().$1);
+    if (spec == null) {
+      return _snack('Boş IP için bir ağ yaz (ör. 192.168.1.0/24).');
+    }
+    if (spec.addresses.any((a) => !a.isPrivate && !a.isLoopback)) {
+      if (!await confirmPublicRange(context, spec.addresses.length)) return;
+    }
+    final addresses = spec.addresses;
+    setState(() {
+      _mode = _Mode.free;
+      _free = null;
+      _freeNetwork = spec.input;
+    });
+    await _scan.start(
+      spec,
+      const [],
+      widget.settings.scanOptions(),
+      onFinished: (report) async {
+        final arp = await readArpTable();
+        if (!mounted) return;
+        setState(
+          () => _free = computeFreeIps(
+            addresses: addresses,
+            responding: report.hosts.map((h) => h.address),
+            arpTable: arp,
+          ),
+        );
+      },
+    );
   }
 
   /// Biten taramayı, ilk geçmiş kaydı olarak Kayıtlı Taramalar'a ekler.
@@ -185,7 +256,7 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: commonActions(context, widget.settings),
       ),
       body: ListenableBuilder(
-        listenable: _scan,
+        listenable: Listenable.merge([_scan, _dns]),
         builder: (context, _) => CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
@@ -195,7 +266,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     const SizedBox(height: 12),
                     _buildInputCard(context),
-                    if (_scan.spec != null) ...[
+                    if (_scan.spec != null && _mode != _Mode.dns) ...[
                       const SizedBox(height: 12),
                       _buildStatus(context),
                     ],
@@ -220,7 +291,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final (spec, targetError) = _parsedTarget();
     final (ports, portError) = _parsedPorts();
     final singlePort = spec?.kind == TargetKind.singlePort;
-    final running = _scan.running;
+    final running = _scan.running || _dns.running;
 
     final targetField = TextField(
       controller: _target,
@@ -264,19 +335,90 @@ class _HomeScreenState extends State<HomeScreen> {
           : (p) => setState(() => _profile = p!),
     );
 
-    final button = SizedBox(
-      height: 48,
-      child: running
-          ? FilledButton.tonalIcon(
-              onPressed: _scan.cancel,
-              icon: const Icon(Icons.stop_rounded),
-              label: const Text('Durdur'),
-            )
-          : FilledButton.icon(
-              onPressed: spec == null ? null : _start,
-              icon: Icon(singlePort ? Icons.bolt_rounded : Icons.radar_rounded),
-              label: Text(singlePort ? 'Kontrol et' : 'Tara'),
-            ),
+    Widget action({
+      required String label,
+      required IconData icon,
+      required bool primary,
+      required bool isRunning,
+      required VoidCallback? onStart,
+      required VoidCallback onStop,
+      String? tooltip,
+    }) {
+      final style = ButtonStyle(
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 8),
+        ),
+        minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+      );
+      Widget content(IconData i, String l) => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [Icon(i, size: 18), const SizedBox(width: 6), Text(l)],
+        ),
+      );
+      final Widget b;
+      if (isRunning) {
+        b = FilledButton.tonal(
+          style: style,
+          onPressed: onStop,
+          child: content(Icons.stop_rounded, 'Durdur'),
+        );
+      } else if (primary) {
+        b = FilledButton(
+          style: style,
+          onPressed: running ? null : onStart,
+          child: content(icon, label),
+        );
+      } else {
+        b = FilledButton.tonal(
+          style: style,
+          onPressed: running ? null : onStart,
+          child: content(icon, label),
+        );
+      }
+      return Expanded(
+        child: tooltip == null ? b : Tooltip(message: tooltip, child: b),
+      );
+    }
+
+    final dnsName = _dnsName(spec);
+    final freeSpec = _freeSpec(spec);
+    final buttons = Row(
+      children: [
+        action(
+          label: singlePort ? 'Kontrol et' : 'Tara',
+          icon: singlePort ? Icons.bolt_rounded : Icons.radar_rounded,
+          primary: true,
+          isRunning: _scan.running && _mode == _Mode.scan,
+          onStart: spec == null ? null : _start,
+          onStop: _scan.cancel,
+        ),
+        const SizedBox(width: 8),
+        action(
+          label: 'DNS sorgula',
+          icon: Icons.dns_rounded,
+          primary: false,
+          isRunning: _dns.running,
+          onStart: dnsName == null ? null : _startDns,
+          onStop: _dns.cancel,
+          tooltip: dnsName == null
+              ? 'Bir alan adı ya da IP yaz'
+              : 'İsmi dünyadaki DNS sunucularında çöz',
+        ),
+        const SizedBox(width: 8),
+        action(
+          label: 'Boş IP bul',
+          icon: Icons.event_available_rounded,
+          primary: false,
+          isRunning: _scan.running && _mode == _Mode.free,
+          onStart: freeSpec == null ? null : _startFree,
+          onStop: _scan.cancel,
+          tooltip: freeSpec == null
+              ? 'Bir ağ yaz (ör. 192.168.1.0/24) ya da kutuyu boş bırak'
+              : '${freeSpec.input} içinde yanıt vermeyen adresleri bul',
+        ),
+      ],
     );
 
     final hintText =
@@ -301,18 +443,23 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(height: 12),
                       profileField,
                       const SizedBox(height: 12),
-                      button,
+                      buttons,
                     ],
                   );
                 }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(flex: 5, child: targetField),
-                    const SizedBox(width: 12),
-                    SizedBox(width: 230, child: profileField),
-                    const SizedBox(width: 12),
-                    button,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 5, child: targetField),
+                        const SizedBox(width: 12),
+                        SizedBox(width: 230, child: profileField),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    buttons,
                   ],
                 );
               },
@@ -433,7 +580,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   '$secs sn',
                   style: theme.textTheme.bodySmall?.merge(monoStyle),
                 ),
-                if (!s.running && s.report != null && !isSingle) ...[
+                if (!s.running &&
+                    s.report != null &&
+                    !isSingle &&
+                    _mode == _Mode.scan) ...[
                   const SizedBox(width: 8),
                   IconButton(
                     tooltip: 'JSON olarak kopyala',
@@ -442,7 +592,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPressed: () => copyReportJson(context, s.report!),
                   ),
                 ],
-                if (!s.running && s.report != null && !s.report!.cancelled)
+                if (!s.running &&
+                    s.report != null &&
+                    !s.report!.cancelled &&
+                    _mode == _Mode.scan)
                   IconButton(
                     tooltip: 'Kayıtlı taramalara ekle',
                     visualDensity: VisualDensity.compact,
@@ -494,8 +647,43 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   List<Widget> _buildResults(BuildContext context) {
+    if (_mode == _Mode.dns) {
+      if (_dns.name == null) return const [];
+      return [
+        SliverToBoxAdapter(
+          child: Centered(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: DnsResultView(
+                name: _dns.name!,
+                type: _dns.type,
+                answers: List.of(_dns.answers),
+                total: _dns.total,
+                running: _dns.running,
+                reverse: _dns.isReverse,
+                onTypeChanged: (t) => _dns.start(_dns.name!, type: t),
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
     final s = _scan;
     if (s.spec == null || s.error != null) return const [];
+    if (_mode == _Mode.free) {
+      final free = _free;
+      if (free == null) return const [];
+      return [
+        SliverToBoxAdapter(
+          child: Centered(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: FreeIpView(result: free, network: _freeNetwork ?? ''),
+            ),
+          ),
+        ),
+      ];
+    }
 
     // Tek port kontrolü
     if (s.spec!.kind == TargetKind.singlePort) {

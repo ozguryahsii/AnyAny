@@ -4,6 +4,9 @@
 library;
 
 export 'src/diff.dart';
+export 'src/dns.dart';
+export 'src/dns_check.dart';
+export 'src/free_ips.dart';
 export 'src/ipv4.dart';
 export 'src/models.dart';
 export 'src/network.dart';

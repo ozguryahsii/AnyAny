@@ -33,6 +33,14 @@ Tek bir kutuya ne yazarsan ona göre davranır:
 - **Filtreleme / sıralama**, ilerleme çubuğu, durdurma, sonucu **JSON olarak kopyalama**.
 - Açık / koyu tema, ayarlanabilir eşzamanlılık ve zaman aşımı.
 
+### Üç düğme: Tara · DNS sorgula · Boş IP bul
+
+Aynı kutuya yazdığın şeye göre uygun düğmeler etkinleşir:
+
+- **Tara:** yukarıdaki tablo (tek port, host, ağ, yerel ağ).
+- **DNS sorgula** (alan adı ya da IP yazınca): ismi cihazının kendi DNS'inde ve dünyanın farklı ülkelerindeki ~17 herkese açık DNS sunucusunda çözer. Herkes aynı cevabı verdiyse tek satır görünür; farklı cevap veren varsa her cevap ayrı grup olur. Gruba basınca hangi sunucunun (ülke, süre, TTL) o cevabı verdiği açılır. A, AAAA, CNAME, MX, TXT, NS, SOA seçilebilir; IP yazılırsa ters (PTR) sorgu yapılır. Port 53'e çıkılamayan ağlarda Google ve Cloudflare HTTPS üzerinden sorulur. Sorgulanan isim bu sunuculara gider.
+- **Boş IP bul** (ağ yazınca ya da kutu boşken): ağı tarar ve yanıt vermeyen adresleri aralıklar hâlinde listeler, tek tuşla kopyalanır. macOS/Windows'ta işletim sisteminin ARP tablosuna da bakılır; TCP'ye cevap vermeyen ama ağda görünen cihazlar boş sayılmaz. *Yanıt vermemek kesin boş olmak demek değildir* (kapalı cihazlar); IP vermeden önce modem/DHCP listesine de bak.
+
 ### Kayıtlı Taramalar
 
 Hızlı Tarama aklına geleni denediğin yer; **Kayıtlı Taramalar** ise arada bir girip "Tara"ya bastığın, düzenli kontrol ettiğin ağlar ve sunucular içindir (zamanlanmış değil, elle).
@@ -129,6 +137,9 @@ packages/anyany_core/   Tarama motoru (yalnızca dart:io) + CLI
   lib/src/ports.dart      Port profilleri ve servis adları
   lib/src/risk.dart       Risk kuralları (veri tablosu)
   lib/src/diff.dart       İki tarama arasındaki fark (kayıtlı sonuçlardan)
+  lib/src/dns.dart        Kendi DNS istemcimiz (UDP/TCP, DoH yedeği)
+  lib/src/dns_check.dart  DNS sunucu listesi, paralel sorgu, gruplama
+  lib/src/free_ips.dart   Boş IP hesabı ve ARP tablosu okuma
 app/                    Flutter uygulaması (macOS, Windows, iOS, Android)
 design/                 Simge kaynağı (SVG) ve ekran görüntüleri
 ```
