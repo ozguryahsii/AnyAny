@@ -58,7 +58,7 @@ Betik `.ipa` üretir ve Transporter'da açar → Apple ID ile giriş → **Tesli
 ### Sürüm 1.0 sayfası
 
 **Ekran görüntüleri** — "iPhone (medium display)" alanına `design/appstore/6.3/` (1206×2622), büyük iPhone alanı istenirse `design/appstore/6.9/` (1290×2796) içindekileri sırayla sürükle:
-`design/appstore/01_hizli_tarama.png`, `02_ne_degisti.png`, `03_beklenen_portlar.png`, `04_kayitli_taramalar.png`.
+`01_hizli_tarama.png`, `02_ne_degisti.png`, `03_beklenen_portlar.png`, `04_kayitli_taramalar.png`.
 (Diğer iPhone boyutları bunlardan otomatik üretilir. Uygulama yalnızca iPhone olduğu için iPad görüntüsü istenmez.)
 
 **Tanıtım metni** (≤170, sonradan incelemesiz değiştirilebilir):
