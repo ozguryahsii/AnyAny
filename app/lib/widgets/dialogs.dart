@@ -27,7 +27,9 @@ Future<void> showDisclaimer(BuildContext context, AppSettings settings) {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => exit(0), child: const Text('Çık')),
+          // iOS/Android'de uygulamanın kendini kapatması mağaza kurallarına aykırı.
+          if (!Platform.isIOS && !Platform.isAndroid)
+            TextButton(onPressed: () => exit(0), child: const Text('Çık')),
           FilledButton(
             onPressed: () {
               settings.disclaimerAccepted = true;

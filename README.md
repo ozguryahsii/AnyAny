@@ -53,6 +53,41 @@ Hazır derlemeler GitHub Actions tarafından her push'ta üretilir:
 2. SmartScreen uyarısında **Ek bilgi → Yine de çalıştır**.
 3. Windows Güvenlik Duvarı ağ erişimi sorarsa **Özel ağlar** için izin ver.
 
+### iPhone (Xcode ile kablolu kurulum)
+
+App Store sürümü yok; kendi telefonuna Xcode üzerinden kurarsın. Ücretsiz Apple hesabı yeterli
+(ücretsiz hesapla kurulan uygulama 7 gün sonra yeniden kurulmak ister).
+
+**Bir kerelik hazırlık (Mac'te):**
+1. App Store'dan **Xcode**'u kur, bir kez açıp ek bileşenleri yüklemesine izin ver.
+2. Flutter'ı kur: `brew install --cask flutter` (Homebrew yoksa: https://docs.flutter.dev/get-started/install/macos).
+3. Kontrol et: `flutter doctor` — "Xcode" satırı yeşil olmalı.
+
+**Projeyi aç:**
+```sh
+git clone https://github.com/ozguryahsii/AnyAny.git
+cd AnyAny/app
+flutter pub get
+open ios/Runner.xcworkspace
+```
+
+**Xcode'da:**
+1. Sol panelde **Runner** → **Signing & Capabilities** sekmesi.
+2. **Team:** Apple hesabını seç (yoksa *Add an Account…*).
+3. **Bundle Identifier** "kullanılıyor" hatası verirse sonuna kendine özgü bir şey ekle (ör. `dev.anyany.anyany.ozgur`).
+4. iPhone'u kabloyla bağla, telefonda **Bu bilgisayara güven**'e dokun.
+5. Üst çubukta cihaz olarak iPhone'unu seç ve ▶︎ **Run**.
+
+**iPhone'da ilk seferde:**
+- iOS 16+: **Ayarlar → Gizlilik ve Güvenlik → Geliştirici Modu**'nu aç (telefon yeniden başlar).
+- "Güvenilmeyen geliştirici" uyarısı: **Ayarlar → Genel → VPN ve Aygıt Yönetimi** → Apple hesabın → **Güven**.
+- İlk taramada **"Yerel ağdaki aygıtları bulmak istiyor"** sorusuna **İzin Ver** de.
+  Yanlışlıkla reddettiysen: **Ayarlar → Gizlilik ve Güvenlik → Yerel Ağ → AnyAny**.
+
+Alternatif olarak Xcode'u açmadan: `flutter run --release` (imzalama ayarı bir kez Xcode'da yapılmış olmalı).
+
+> iPhone'da tarama, uygulama ön plandayken çalışır; ekran kilitlenir veya başka uygulamaya geçersen durur.
+
 ## Kaynaktan derleme
 
 Gereken: [Flutter](https://docs.flutter.dev/get-started/install) 3.50+ (Dart 3.14+).
@@ -109,7 +144,8 @@ Risk kuralı eklemek için `packages/anyany_core/lib/src/risk.dart` içindeki li
 - [ ] Kayıtlı Taramalar: isimli hedefler, tek tuşla tekrar tarama, "beklenen port" işaretleme
 - [ ] Tarama geçmişi (SQLite) ve iki tarama arasında fark (yeni açılan / kapanan portlar)
 - [ ] Dışa aktarma: PDF, HTML, CSV, JSON
-- [ ] iOS / Android sürümleri
+- [x] iPhone (Xcode ile kurulum)
+- [ ] Android sürümü
 
 ## Lisans
 

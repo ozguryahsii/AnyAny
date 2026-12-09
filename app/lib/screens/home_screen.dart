@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:anyany_core/anyany_core.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -154,14 +156,16 @@ class _HomeScreenState extends State<HomeScreen> {
             Image.asset('assets/mascot.png', width: 34, height: 34),
             const SizedBox(width: 10),
             const Text('AnyAny', style: TextStyle(fontWeight: FontWeight.w800)),
-            const SizedBox(width: 10),
-            Text(
-              'Hızlı Tarama',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                fontSize: 15,
+            if (MediaQuery.sizeOf(context).width >= 520) ...[
+              const SizedBox(width: 10),
+              Text(
+                'Hızlı Tarama',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontSize: 15,
+                ),
               ),
-            ),
+            ],
           ],
         ),
         actions: [
@@ -202,6 +206,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    const SizedBox(height: 12),
                     _buildInputCard(context),
                     if (_scan.spec != null) ...[
                       const SizedBox(height: 12),
@@ -212,7 +217,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             ..._buildResults(context),
-            const SliverToBoxAdapter(child: SizedBox(height: 32)),
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 32 + MediaQuery.paddingOf(context).bottom,
+              ),
+            ),
           ],
         ),
       ),
@@ -230,6 +239,8 @@ class _HomeScreenState extends State<HomeScreen> {
       controller: _target,
       enabled: !running,
       autocorrect: false,
+      enableSuggestions: false,
+      keyboardType: TextInputType.url,
       style: monoStyle.copyWith(fontSize: 16),
       textInputAction: TextInputAction.go,
       onSubmitted: (_) => running ? null : _start(),
@@ -601,7 +612,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ? 'Aranıyor…'
           : s.hosts.isEmpty
           ? (isNetwork
-                ? 'Canlı host bulunamadı. Güvenlik duvarı TCP isteklerini düşürüyor olabilir.'
+                ? (Platform.isIOS
+                      ? 'Canlı host bulunamadı. iPhone\'da Ayarlar → Gizlilik ve Güvenlik → Yerel Ağ altında AnyAny\'ye izin verdiğinden emin ol.'
+                      : 'Canlı host bulunamadı. Güvenlik duvarı TCP isteklerini düşürüyor olabilir.')
                 : 'Açık port bulunamadı.')
           : 'Filtreye uyan sonuç yok.';
       return [

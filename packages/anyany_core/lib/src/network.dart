@@ -32,6 +32,8 @@ const _virtualHints = [
   'virtual', 'vpn', 'loopback',
 ];
 
+const _cellularHints = ['pdp_ip', 'rmnet', 'ccmni', 'wwan', 'ipsec'];
+
 /// Özel (private) IPv4 adresi olan arayüzleri, gerçek ağ kartları önde
 /// olacak şekilde döner.
 Future<List<LocalNetwork>> detectLocalNetworks() async {
@@ -41,6 +43,9 @@ Future<List<LocalNetwork>> detectLocalNetworks() async {
   );
   final result = <LocalNetwork>[];
   for (final iface in interfaces) {
+    // Mobil (hücresel) veri arayüzleri operatör ağıdır, yerel ağ değil.
+    final lower = iface.name.toLowerCase();
+    if (_cellularHints.any(lower.startsWith)) continue;
     for (final addr in iface.addresses) {
       final ip = Ipv4.tryParse(addr.address);
       if (ip == null || ip.isLoopback || ip.isLinkLocal) continue;

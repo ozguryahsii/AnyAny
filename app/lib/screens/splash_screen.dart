@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
@@ -85,115 +86,124 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: _finish,
-      child: Scaffold(
-        body: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [brandIndigo, brandNight],
+    // Koyu arka planda durum çubuğu simgeleri beyaz olsun (iPhone).
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: GestureDetector(
+        onTap: _finish,
+        child: Scaffold(
+          body: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [brandIndigo, brandNight],
+              ),
             ),
-          ),
-          child: LayoutBuilder(
-            builder: (context, c) {
-              final size = math.min(c.maxWidth, c.maxHeight);
-              final mascot = (size * 0.42).clamp(140.0, 360.0);
-              return Stack(
-                alignment: Alignment.center,
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(painter: _RadarPainter(_radar)),
-                  ),
-                  AnimatedBuilder(
-                    animation: _main,
-                    builder: (context, _) {
-                      final t = _main.value;
-                      // 0-0.35: zıplayarak gir, sonra sallan, sonda küçül.
-                      final enter = Curves.elasticOut.transform(
-                        (t / 0.35).clamp(0.0, 1.0),
-                      );
-                      final exit = Curves.easeIn.transform(
-                        ((t - 0.88) / 0.12).clamp(0.0, 1.0),
-                      );
-                      final wobble = t > 0.3
-                          ? math.sin((t - 0.3) * math.pi * 7) *
-                                0.09 *
-                                (1 - exit)
-                          : 0.0;
-                      final hop = t > 0.3
-                          ? -(math.sin((t - 0.3) * math.pi * 3.5).abs()) * 18
-                          : 0.0;
-                      final textIn = Curves.easeOutBack.transform(
-                        ((t - 0.22) / 0.25).clamp(0.0, 1.0),
-                      );
-                      final tagIn = ((t - 0.42) / 0.2).clamp(0.0, 1.0);
-                      return Opacity(
-                        opacity: 1 - exit,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Transform.translate(
-                              offset: Offset(0, hop),
-                              child: Transform.rotate(
-                                angle: wobble,
-                                child: Transform.scale(
-                                  scale: enter * (1 + exit * 0.3),
-                                  child: Image.asset(
-                                    'assets/mascot.png',
-                                    width: mascot,
-                                    height: mascot,
-                                    filterQuality: FilterQuality.medium,
+            child: LayoutBuilder(
+              builder: (context, c) {
+                final size = math.min(c.maxWidth, c.maxHeight);
+                final mascot = (size * 0.42).clamp(140.0, 360.0);
+                return Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned.fill(
+                      child: CustomPaint(painter: _RadarPainter(_radar)),
+                    ),
+                    AnimatedBuilder(
+                      animation: _main,
+                      builder: (context, _) {
+                        final t = _main.value;
+                        // 0-0.35: zıplayarak gir, sonra sallan, sonda küçül.
+                        final enter = Curves.elasticOut.transform(
+                          (t / 0.35).clamp(0.0, 1.0),
+                        );
+                        final exit = Curves.easeIn.transform(
+                          ((t - 0.88) / 0.12).clamp(0.0, 1.0),
+                        );
+                        final wobble = t > 0.3
+                            ? math.sin((t - 0.3) * math.pi * 7) *
+                                  0.09 *
+                                  (1 - exit)
+                            : 0.0;
+                        final hop = t > 0.3
+                            ? -(math.sin((t - 0.3) * math.pi * 3.5).abs()) * 18
+                            : 0.0;
+                        final textIn = Curves.easeOutBack.transform(
+                          ((t - 0.22) / 0.25).clamp(0.0, 1.0),
+                        );
+                        final tagIn = ((t - 0.42) / 0.2).clamp(0.0, 1.0);
+                        return Opacity(
+                          opacity: 1 - exit,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Transform.translate(
+                                offset: Offset(0, hop),
+                                child: Transform.rotate(
+                                  angle: wobble,
+                                  child: Transform.scale(
+                                    scale: enter * (1 + exit * 0.3),
+                                    child: Image.asset(
+                                      'assets/mascot.png',
+                                      width: mascot,
+                                      height: mascot,
+                                      filterQuality: FilterQuality.medium,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 24),
-                            Transform.translate(
-                              offset: Offset(0, (1 - textIn) * 40),
-                              child: Opacity(
-                                opacity: textIn.clamp(0.0, 1.0),
-                                child: _Title(
-                                  size: (size * 0.11).clamp(36.0, 84.0),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Opacity(
-                              opacity: tagIn,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 24,
-                                ),
-                                child: Text(
-                                  _tagline,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.85),
-                                    fontSize: (size * 0.028).clamp(15.0, 22.0),
+                              const SizedBox(height: 24),
+                              Transform.translate(
+                                offset: Offset(0, (1 - textIn) * 40),
+                                child: Opacity(
+                                  opacity: textIn.clamp(0.0, 1.0),
+                                  child: _Title(
+                                    size: (size * 0.11).clamp(36.0, 84.0),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 14),
+                              Opacity(
+                                opacity: tagIn,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 24,
+                                  ),
+                                  child: Text(
+                                    _tagline,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.85,
+                                      ),
+                                      fontSize: (size * 0.028).clamp(
+                                        15.0,
+                                        22.0,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    Positioned(
+                      bottom: 24,
+                      child: Text(
+                        'geçmek için tıkla',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.35),
+                          fontSize: 12,
                         ),
-                      );
-                    },
-                  ),
-                  Positioned(
-                    bottom: 24,
-                    child: Text(
-                      'geçmek için tıkla',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.35),
-                        fontSize: 12,
                       ),
                     ),
-                  ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),

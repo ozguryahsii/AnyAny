@@ -59,4 +59,31 @@ void main() {
     await tester.pump();
     expect(find.text('Geçersiz IPv4 adresi'), findsOneWidget);
   });
+
+  testWidgets('iPhone boyutunda taşma olmaz', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532); // iPhone 13/14
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      AnyAnyApp(settings: await settings(), showSplash: false),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '192.168.1.0/24');
+    await tester.pump();
+    expect(find.textContaining('254 adres'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('açılış ekranı iPhone boyutunda taşmaz', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(AnyAnyApp(settings: await settings()));
+    for (var i = 0; i < 24; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('geçmek için tıkla'), findsNothing);
+  });
 }
