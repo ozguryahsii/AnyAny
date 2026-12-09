@@ -187,6 +187,14 @@ void main() {
       expect(r.hosts.single.openPorts.single.port, server.port);
     });
 
+    test('DNS hatası ayrıntıyla döner', () async {
+      final events = await Scanner(const ScanOptions(resolveHostnames: false))
+          .scan(TargetSpec.parse('bu-ad-yok.invalid'), [80]).toList();
+      final failed = events.whereType<ScanFailed>().single;
+      expect(failed.message, contains('bu-ad-yok.invalid'));
+      expect(failed.message, contains('Ayrıntı'));
+    });
+
     test('durdurma', () async {
       final scanner =
           Scanner(const ScanOptions(concurrency: 2, resolveHostnames: false));

@@ -93,6 +93,9 @@ class _SplashScreenState extends State<SplashScreen>
         onTap: _finish,
         child: Scaffold(
           body: Container(
+            // Tüm ekranı kapla; yoksa içerik kadar küçülüp sol üste yapışır.
+            width: double.infinity,
+            height: double.infinity,
             decoration: const BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,

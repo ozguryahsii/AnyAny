@@ -255,9 +255,13 @@ class Scanner {
       return list.first;
     } on _Failure {
       rethrow;
-    } catch (_) {
-      throw _Failure(
-          '"$host" DNS ile çözümlenemedi. Adı ve internet bağlantını kontrol et.');
+    } on TimeoutException {
+      throw _Failure('"$host" DNS sorgusu zaman aşımına uğradı (8 sn). '
+          'DNS sunucusuna ulaşılamıyor olabilir.');
+    } catch (e) {
+      throw _Failure('"$host" DNS ile çözümlenemedi. Bu ad yalnızca şirket '
+          'ağında veya VPN üzerindeyken çözülüyor olabilir; bağlantını ve adı '
+          'kontrol et.\nAyrıntı: ${dnsErrorDetail(e)}');
     }
   }
 
@@ -358,6 +362,16 @@ class Scanner {
 
     await Future.wait([for (var i = 0; i < concurrency; i++) worker()]);
   }
+}
+
+/// DNS hatasının teknik ayrıntısı (işletim sistemi mesajı ve kodu).
+String dnsErrorDetail(Object e) {
+  if (e is SocketException) {
+    final os = e.osError;
+    if (os != null) return '${os.message} (kod ${os.errorCode})';
+    return e.message;
+  }
+  return e.toString();
 }
 
 class _Failure implements Exception {

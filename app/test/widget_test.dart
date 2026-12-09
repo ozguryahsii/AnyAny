@@ -79,6 +79,15 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(AnyAnyApp(settings: await settings()));
+    await tester.pump(const Duration(milliseconds: 600));
+    // Arka plan tüm ekranı kaplamalı (önceden sol üste küçülüyordu).
+    final background = find.byWidgetPredicate(
+      (w) =>
+          w is Container &&
+          w.decoration is BoxDecoration &&
+          (w.decoration! as BoxDecoration).gradient != null,
+    );
+    expect(tester.getSize(background), const Size(390, 844));
     for (var i = 0; i < 24; i++) {
       await tester.pump(const Duration(milliseconds: 500));
       expect(tester.takeException(), isNull);
