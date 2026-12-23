@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:anyany_core/anyany_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,7 @@ import '../widgets/app_bar.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/dns_view.dart';
 import '../widgets/free_ip_view.dart';
+import '../widgets/radar.dart';
 import '../widgets/saved_dialogs.dart';
 import '../widgets/results.dart';
 
@@ -114,20 +116,20 @@ class _HomeScreenState extends State<HomeScreen> {
     final n = ports?.length ?? 0;
     switch (spec.kind) {
       case TargetKind.singlePort:
-        return 'Tek port kontrolü → ${spec.host} : ${spec.port}';
+        return 'Tek port kontrolü: ${spec.host}, port ${spec.port}';
       case TargetKind.singleHost:
-        return '${spec.isDnsName ? 'DNS adı' : 'Tek host'} → ${spec.host} · $n port taranacak';
+        return '${spec.isDnsName ? 'DNS adı' : 'Tek host'}: ${spec.host}, $n port taranacak';
       case TargetKind.network:
         final ports = _profile == PortProfile.discoveryOnly
             ? 'sadece canlı host keşfi'
             : 'canlı hostlarda $n port';
-        return 'Ağ taraması → ${spec.addresses.length} adres · $ports';
+        return 'Ağ taraması: ${spec.addresses.length} adres, $ports';
       case TargetKind.localNetwork:
         final net = _networks.isEmpty ? 'yerel ağ' : _networks.first.cidr;
         final ports = _profile == PortProfile.discoveryOnly
             ? 'sadece canlı host keşfi'
             : 'canlı hostlarda $n port';
-        return 'Boş bırakıldı → bağlı olduğun ağ ($net) · $ports';
+        return 'Kutu boş: bağlı olduğun ağ ($net), $ports';
     }
   }
 
@@ -297,12 +299,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 4),
                     _buildInputCard(context),
-                    if (_scan.spec != null && _mode != _Mode.dns) ...[
-                      const SizedBox(height: 12),
-                      _buildStatus(context),
-                    ],
+                    const SizedBox(height: 20),
+                    _buildRadarPanel(context),
                   ],
                 ),
               ),
@@ -332,7 +332,7 @@ class _HomeScreenState extends State<HomeScreen> {
       autocorrect: false,
       enableSuggestions: false,
       keyboardType: TextInputType.url,
-      style: monoStyle.copyWith(fontSize: 16),
+      style: monoStyle.copyWith(fontSize: 18, fontWeight: FontWeight.w500),
       textInputAction: TextInputAction.go,
       onSubmitted: (_) => running ? null : _start(),
       decoration: InputDecoration(
@@ -368,84 +368,33 @@ class _HomeScreenState extends State<HomeScreen> {
           : (p) => setState(() => _profile = p!),
     );
 
-    Widget action({
-      required String label,
-      required IconData icon,
-      required bool primary,
-      required bool isRunning,
-      required VoidCallback? onStart,
-      required VoidCallback onStop,
-      String? tooltip,
-    }) {
-      final style = ButtonStyle(
-        padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 8),
-        ),
-        minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
-      );
-      Widget content(IconData i, String l) => FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [Icon(i, size: 18), const SizedBox(width: 6), Text(l)],
-        ),
-      );
-      final Widget b;
-      if (isRunning) {
-        b = FilledButton.tonal(
-          style: style,
-          onPressed: onStop,
-          child: content(Icons.stop_rounded, 'Durdur'),
-        );
-      } else if (primary) {
-        b = FilledButton(
-          style: style,
-          onPressed: running ? null : onStart,
-          child: content(icon, label),
-        );
-      } else {
-        b = FilledButton.tonal(
-          style: style,
-          onPressed: running ? null : onStart,
-          child: content(icon, label),
-        );
-      }
-      return Expanded(
-        child: tooltip == null ? b : Tooltip(message: tooltip, child: b),
-      );
-    }
-
     final dnsName = _dnsName(spec);
     final freeSpec = _freeSpec(spec);
-    final buttons = Row(
-      children: [
-        action(
+    final buttons = _CommandBar(
+      selected: _mode.index,
+      items: [
+        _Command(
           label: singlePort ? 'Kontrol et' : 'Tara',
           icon: singlePort ? Icons.bolt_rounded : Icons.radar_rounded,
-          primary: true,
-          isRunning: _scan.running && _mode == _Mode.scan,
-          onStart: spec == null ? null : _start,
+          running: _scan.running && _mode == _Mode.scan,
+          onStart: running || spec == null ? null : _start,
           onStop: _scan.cancel,
         ),
-        const SizedBox(width: 8),
-        action(
+        _Command(
           label: 'DNS sorgula',
           icon: Icons.dns_rounded,
-          primary: false,
-          isRunning: _dns.running,
-          onStart: dnsName == null ? null : _startDns,
+          running: _dns.running,
+          onStart: running || dnsName == null ? null : _startDns,
           onStop: _dns.cancel,
           tooltip: dnsName == null
               ? 'Bir alan adı ya da IP yaz'
               : 'İsmi dünyadaki DNS sunucularında çöz',
         ),
-        const SizedBox(width: 8),
-        action(
+        _Command(
           label: 'Boş IP bul',
-          icon: Icons.event_available_rounded,
-          primary: false,
-          isRunning: _scan.running && _mode == _Mode.free,
-          onStart: freeSpec == null ? null : _startFree,
+          icon: Icons.grid_view_rounded,
+          running: _scan.running && _mode == _Mode.free,
+          onStart: running || freeSpec == null ? null : _startFree,
           onStop: _scan.cancel,
           tooltip: freeSpec == null
               ? 'Bir ağ yaz (ör. 192.168.1.0/24) ya da kutuyu boş bırak'
@@ -460,104 +409,251 @@ class _HomeScreenState extends State<HomeScreen> {
     final hintIsError =
         targetError != null || (portError != null && !singlePort);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            LayoutBuilder(
-              builder: (context, c) {
-                if (c.maxWidth < 640) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      targetField,
-                      const SizedBox(height: 12),
-                      profileField,
-                      const SizedBox(height: 12),
-                      buttons,
-                    ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(flex: 5, child: targetField),
-                        const SizedBox(width: 12),
-                        SizedBox(width: 230, child: profileField),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    buttons,
-                  ],
-                );
-              },
-            ),
-            if (_profile == PortProfile.custom && !singlePort) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: _customPorts,
-                enabled: !running,
-                style: monoStyle,
-                decoration: const InputDecoration(
-                  labelText: 'Portlar',
-                  hintText: '22,80,443,8000-8100',
-                  prefixIcon: Icon(Icons.numbers_rounded),
-                ),
-              ),
-            ],
-            const SizedBox(height: 10),
-            Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, c) {
+            if (c.maxWidth < 640) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  targetField,
+                  const SizedBox(height: 10),
+                  profileField,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
+                Expanded(child: targetField),
+                const SizedBox(width: 12),
+                SizedBox(width: 230, child: profileField),
+              ],
+            );
+          },
+        ),
+        if (_profile == PortProfile.custom && !singlePort) ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _customPorts,
+            enabled: !running,
+            style: monoStyle,
+            decoration: const InputDecoration(
+              labelText: 'Portlar',
+              hintText: '22,80,443,8000-8100',
+              prefixIcon: Icon(Icons.numbers_rounded),
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
                   hintIsError
                       ? Icons.error_outline_rounded
-                      : Icons.lightbulb_outline_rounded,
+                      : Icons.subdirectory_arrow_right_rounded,
                   size: 16,
                   color: hintIsError
                       ? theme.colorScheme.error
-                      : theme.colorScheme.primary,
+                      : theme.colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    hintText,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: hintIsError ? theme.colorScheme.error : null,
-                    ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  hintText,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: hintIsError ? theme.colorScheme.error : null,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final n in _networks.take(3))
-                  ActionChip(
-                    avatar: const Icon(Icons.wifi_rounded, size: 16),
-                    label: Text('Ağımı keşfet: ${n.cidr}'),
-                    tooltip: '${n.interfaceName} · bu cihaz ${n.address}',
-                    onPressed: running ? null : () => _target.text = n.cidr,
-                  ),
-                for (final ex in const ['127.0.0.1', 'scanme.nmap.org:22'])
-                  ActionChip(
-                    avatar: const Icon(Icons.edit_note_rounded, size: 16),
-                    label: Text(ex, style: monoStyle.copyWith(fontSize: 12)),
-                    onPressed: running ? null : () => _target.text = ex,
-                  ),
-              ],
-            ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final n in _networks.take(3))
+              ActionChip(
+                avatar: const Icon(Icons.wifi_rounded, size: 16),
+                label: Text('Ağımı keşfet: ${n.cidr}'),
+                tooltip: '${n.interfaceName}, bu cihaz ${n.address}',
+                onPressed: running ? null : () => _target.text = n.cidr,
+              ),
+            for (final ex in const ['127.0.0.1', 'scanme.nmap.org:22'])
+              ActionChip(
+                label: Text(ex, style: monoStyle.copyWith(fontSize: 12)),
+                onPressed: running ? null : () => _target.text = ex,
+              ),
           ],
         ),
-      ),
+        const SizedBox(height: 14),
+        buttons,
+      ],
     );
   }
+
+  // ------------------------------------------------------------ radar
+
+  static const _turnPerAddress = 0.6180339887; // altın oran: düzgün dağılım
+
+  List<RadarBlip> _scanBlips(ColorScheme scheme, RadarColors rc) {
+    final s = _scan;
+    final spec = s.spec;
+    if (spec == null) return const [];
+    Color colorFor(RiskLevel r) =>
+        r == RiskLevel.none ? rc.blip : riskColor(r, scheme);
+
+    if (spec.kind == TargetKind.singlePort) {
+      final r = s.report?.singlePort;
+      if (r == null) return const [];
+      return [
+        RadarBlip(
+          id: 'tek',
+          angle: 0.125,
+          radius: 0.62,
+          color: stateColor(r.state),
+          large: true,
+        ),
+      ];
+    }
+    if (spec.kind == TargetKind.singleHost) {
+      final open = s.hosts.isEmpty
+          ? const <PortResult>[]
+          : s.hosts.first.openPorts;
+      return [
+        for (final p in open)
+          RadarBlip(
+            id: 'p${p.port}',
+            angle: (p.port * _turnPerAddress) % 1.0,
+            radius: switch (p.riskLevel) {
+              RiskLevel.high => 0.48,
+              RiskLevel.medium => 0.62,
+              RiskLevel.low => 0.76,
+              RiskLevel.none => 0.88,
+            },
+            color: colorFor(p.riskLevel),
+            large: p.riskLevel == RiskLevel.high,
+          ),
+      ];
+    }
+    // Ağ: her adres çember üzerinde sabit bir yerde; çok portu açık olan
+    // cihaz merkeze yakın, rengi en yüksek riskini gösterir.
+    final addrs = spec.addresses;
+    final base = addrs.isEmpty ? 0 : addrs.first.value;
+    final n = math.max(addrs.length, 1);
+    return [
+      for (final h in s.hosts)
+        if (Ipv4.tryParse(h.address) case final ip?)
+          RadarBlip(
+            id: h.address,
+            angle: addrs.isEmpty || ip.value - base >= n || ip.value < base
+                ? (ip.value & 0xFF) / 256
+                : (ip.value - base + 0.5) / n,
+            radius: 0.92 - math.min(h.openPorts.length, 8) / 8 * 0.44,
+            color: colorFor(h.maxRisk),
+            large: h.maxRisk == RiskLevel.high,
+          ),
+    ];
+  }
+
+  Widget _buildRadarPanel(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final rc = RadarColors.of(context);
+    final s = _scan;
+
+    List<RadarBlip> blips = const [];
+    var sweeping = false;
+    Widget? center;
+    Widget? below;
+
+    if (_mode == _Mode.dns && _dns.name != null) {
+      blips = dnsRadarBlips(
+        answers: _dns.answers,
+        servers: _dns.servers,
+        rc: rc,
+        scheme: scheme,
+      );
+      sweeping = _dns.running;
+      final summary = _dns.summary;
+      final answered = summary.groups.fold<int>(
+        0,
+        (n, g) => n + g.answers.length,
+      );
+      center = _dns.running || summary.groups.isEmpty
+          ? RadarReadout(
+              value: '$answered',
+              label: '${_dns.total} sunucudan cevap',
+            )
+          : RadarReadout(
+              value: '${summary.groups.length}',
+              label: summary.consistent ? 'cevap, hepsi aynı' : 'farklı cevap',
+            );
+    } else if (s.spec != null && (_mode == _Mode.scan || _mode == _Mode.free)) {
+      blips = _scanBlips(scheme, rc);
+      sweeping = s.running || (_mode == _Mode.free && _freeProbing);
+      final kind = s.spec!.kind;
+      final free = _free;
+      if (_mode == _Mode.free && free != null) {
+        center = RadarReadout(value: '${free.free.length}', label: 'boş adres');
+      } else if (kind == TargetKind.singlePort) {
+        final r = s.report?.singlePort;
+        center = RadarReadout(
+          value: '${s.spec!.port}',
+          label: r == null ? 'bakılıyor' : _stateText(r.state),
+        );
+      } else if (kind == TargetKind.singleHost) {
+        center = RadarReadout(value: '${s.openPortCount}', label: 'açık port');
+      } else {
+        center = RadarReadout(
+          value: '${s.hosts.length}',
+          label: _mode == _Mode.free ? 'cihaz yanıt verdi' : 'canlı cihaz',
+        );
+      }
+      below = _buildStatus(context);
+    } else {
+      center = Image.asset('assets/mascot.png', width: 76, height: 76);
+      below = Text(
+        'Hedefi yaz ve bir düğmeye bas. Kutuyu boş bırakırsan '
+        'bağlı olduğun ağ taranır.',
+        textAlign: TextAlign.center,
+        style: theme.textTheme.bodySmall,
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        final size = math.min(c.maxWidth, 320.0);
+        return Column(
+          children: [
+            RadarView(
+              blips: blips,
+              sweeping: sweeping,
+              center: center,
+              size: size,
+            ),
+            if (below != null) ...[const SizedBox(height: 14), below],
+          ],
+        );
+      },
+    );
+  }
+
+  static String _stateText(PortState s) => switch (s) {
+    PortState.open => 'açık',
+    PortState.closed => 'kapalı',
+    PortState.filtered => 'yanıt yok',
+  };
 
   Widget _buildStatus(BuildContext context) {
     final theme = Theme.of(context);
@@ -566,6 +662,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final String title;
     if (s.error != null) {
       title = 'Tarama başarısız';
+    } else if (_mode == _Mode.free && _freeProbing) {
+      title = 'Sessiz adreslere soruluyor';
     } else if (s.running) {
       title = s.phase?.label ?? 'Başlatılıyor';
     } else if (s.report?.cancelled ?? false) {
@@ -574,108 +672,71 @@ class _HomeScreenState extends State<HomeScreen> {
       title = 'Tamamlandı';
     }
     final isSingle = s.spec?.kind == TargetKind.singlePort;
+    final facts = <String>[
+      if (s.message != null && s.running) s.message!,
+      if (!isSingle) ...[
+        '${s.hosts.length} host',
+        '${s.openPortCount} açık port',
+        if (s.report != null)
+          '${s.report!.addressesChecked} adres kontrol edildi',
+      ],
+    ];
+    final canAct = !s.running && s.report != null && _mode == _Mode.scan;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                if (s.running)
-                  const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2.5),
-                  )
-                else
-                  Icon(
-                    s.error != null
-                        ? Icons.error_rounded
-                        : Icons.check_circle_rounded,
-                    color: s.error != null
-                        ? theme.colorScheme.error
-                        : stateColor(PortState.open),
-                    size: 20,
-                  ),
-                const SizedBox(width: 10),
-                Text(title, style: theme.textTheme.titleSmall),
-                if (s.running && s.total > 0) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    '${s.done} / ${s.total}',
-                    style: theme.textTheme.bodySmall?.merge(monoStyle),
-                  ),
-                ],
-                const Spacer(),
-                Text(
-                  '$secs sn',
-                  style: theme.textTheme.bodySmall?.merge(monoStyle),
+            Expanded(
+              child: Text(
+                title,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: s.error != null ? theme.colorScheme.error : null,
                 ),
-                if (!s.running &&
-                    s.report != null &&
-                    !isSingle &&
-                    _mode == _Mode.scan) ...[
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: 'JSON olarak kopyala',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.copy_all_rounded, size: 20),
-                    onPressed: () => copyReportJson(context, s.report!),
-                  ),
-                ],
-                if (!s.running &&
-                    s.report != null &&
-                    !s.report!.cancelled &&
-                    _mode == _Mode.scan)
-                  IconButton(
-                    tooltip: 'Kayıtlı taramalara ekle',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.bookmark_add_outlined, size: 20),
-                    onPressed: _saveCurrent,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                value: s.running ? s.fraction : 1,
-                minHeight: 6,
-                color: s.error != null ? theme.colorScheme.error : null,
               ),
             ),
-            const SizedBox(height: 10),
-            if (s.error != null)
-              Text(s.error!, style: TextStyle(color: theme.colorScheme.error))
-            else
-              Wrap(
-                spacing: 16,
-                runSpacing: 4,
-                children: [
-                  if (s.message != null)
-                    Text(s.message!, style: theme.textTheme.bodySmall),
-                  if (!isSingle) ...[
-                    Text(
-                      '${s.hosts.length} host',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    Text(
-                      '${s.openPortCount} açık port',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    if (s.report != null)
-                      Text(
-                        '${s.report!.addressesChecked} adres kontrol edildi',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                  ],
-                ],
+            if (s.running && s.total > 0)
+              Text(
+                '${s.done}/${s.total}  ',
+                style: theme.textTheme.bodySmall?.merge(monoStyle),
+              ),
+            Text(
+              '$secs sn',
+              style: theme.textTheme.bodySmall?.merge(monoStyle),
+            ),
+            if (canAct && !isSingle)
+              IconButton(
+                tooltip: 'JSON olarak kopyala',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.copy_all_rounded, size: 20),
+                onPressed: () => copyReportJson(context, s.report!),
+              ),
+            if (canAct && !s.report!.cancelled)
+              IconButton(
+                tooltip: 'Kayıtlı taramalara ekle',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.bookmark_add_outlined, size: 20),
+                onPressed: _saveCurrent,
               ),
           ],
         ),
-      ),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: s.running ? s.fraction : 1,
+            minHeight: 4,
+            backgroundColor: theme.colorScheme.outlineVariant,
+            color: s.error != null ? theme.colorScheme.error : null,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (s.error != null)
+          Text(s.error!, style: TextStyle(color: theme.colorScheme.error))
+        else if (facts.isNotEmpty)
+          Text(facts.join(', '), style: theme.textTheme.bodySmall),
+      ],
     );
   }
 
@@ -705,34 +766,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (s.spec == null || s.error != null) return const [];
     if (_mode == _Mode.free) {
       final free = _free;
-      if (_freeProbing) {
-        return [
-          SliverToBoxAdapter(
-            child: Centered(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: Row(
-                  children: [
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Yanıt vermeyen adreslere mDNS / NetBIOS ile '
-                        'soruluyor…',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ];
-      }
+      if (_freeProbing) return const [];
       if (free == null) return const [];
       return [
         SliverToBoxAdapter(
@@ -901,5 +935,123 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     ];
+  }
+}
+
+class _Command {
+  const _Command({
+    required this.label,
+    required this.icon,
+    required this.running,
+    required this.onStart,
+    required this.onStop,
+    this.tooltip,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool running;
+  final VoidCallback? onStart;
+  final VoidCallback onStop;
+  final String? tooltip;
+}
+
+/// Üç düğmeli komut çubuğu. Son basılan düğmenin arkasındaki vurgu,
+/// basınca yeni düğmenin altına kayar: sonuç alanında neyin
+/// gösterildiğini de söyler.
+class _CommandBar extends StatelessWidget {
+  const _CommandBar({required this.selected, required this.items});
+
+  final int selected;
+  final List<_Command> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final reduce = MediaQuery.of(context).disableAnimations;
+    final n = items.length;
+    final x = n == 1 ? 0.0 : -1 + 2 * selected / (n - 1);
+
+    return Container(
+      height: 60,
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Stack(
+        children: [
+          AnimatedAlign(
+            alignment: Alignment(x, 0),
+            duration: reduce
+                ? Duration.zero
+                : const Duration(milliseconds: 420),
+            curve: Curves.easeOutBack,
+            child: FractionallySizedBox(
+              widthFactor: 1 / n,
+              heightFactor: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: scheme.primary,
+                  borderRadius: BorderRadius.circular(15),
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              for (final (i, c) in items.indexed)
+                Expanded(child: _button(context, c, i == selected)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _button(BuildContext context, _Command c, bool active) {
+    final scheme = Theme.of(context).colorScheme;
+    final fg = active ? scheme.onPrimary : scheme.onSurface;
+    final b = FilledButton(
+      style: ButtonStyle(
+        backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.disabled)
+              ? fg.withValues(alpha: 0.38)
+              : fg,
+        ),
+        overlayColor: WidgetStatePropertyAll(fg.withValues(alpha: 0.08)),
+        elevation: const WidgetStatePropertyAll(0),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 6),
+        ),
+        minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+        ),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontFamily: uiFont, fontWeight: FontWeight.w700),
+        ),
+      ),
+      onPressed: c.running ? c.onStop : c.onStart,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: Row(
+            key: ValueKey(c.running),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(c.running ? Icons.stop_rounded : c.icon, size: 18),
+              const SizedBox(width: 6),
+              Text(c.running ? 'Durdur' : c.label),
+            ],
+          ),
+        ),
+      ),
+    );
+    return c.tooltip == null ? b : Tooltip(message: c.tooltip!, child: b);
   }
 }

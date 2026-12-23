@@ -2,6 +2,7 @@ import 'package:anyany_core/anyany_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
+import 'radar.dart';
 
 /// DNS sorgusu sonucu: herkes aynıysa tek grup, farklılık varsa her cevap
 /// ayrı grup. Gruba basınca hangi sunucuların o cevabı verdiği açılır.
@@ -40,6 +41,7 @@ class DnsResultView extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final summary = summarizeDns(answers);
+    final palette = radarGroupColors(RadarColors.of(context));
     final answered = answers.where((a) => a.answered).length;
 
     final (IconData icon, Color color, String title) = switch (summary) {
@@ -128,10 +130,11 @@ class DnsResultView extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(4),
                   child: LinearProgressIndicator(
                     value: total == 0 ? null : answers.length / total,
-                    minHeight: 6,
+                    minHeight: 4,
+                    backgroundColor: theme.colorScheme.outlineVariant,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -156,11 +159,12 @@ class DnsResultView extends StatelessWidget {
             ),
           ),
         ),
-        for (final g in summary.groups)
+        for (final (i, g) in summary.groups.indexed)
           _GroupCard(
             key: ValueKey('${type.name}-${g.status.name}-${g.values.join()}'),
             group: g,
             highlight: !summary.consistent,
+            radarColor: palette[i % palette.length],
           ),
         if (summary.failed.isNotEmpty)
           _FailedCard(
@@ -173,10 +177,18 @@ class DnsResultView extends StatelessWidget {
 }
 
 class _GroupCard extends StatelessWidget {
-  const _GroupCard({super.key, required this.group, required this.highlight});
+  const _GroupCard({
+    super.key,
+    required this.group,
+    required this.highlight,
+    required this.radarColor,
+  });
 
   final DnsGroup group;
   final bool highlight;
+
+  /// Radarda bu cevabı veren sunucuların rengi.
+  final Color radarColor;
 
   @override
   Widget build(BuildContext context) {
@@ -190,7 +202,7 @@ class _GroupCard extends StatelessWidget {
         : riskColor(RiskLevel.medium, scheme);
     final n = group.answers.length;
     final names = group.answers.map((a) => a.server.name).toList();
-    final who = highlight && n <= 3 ? ' · ${names.join(', ')}' : '';
+    final who = highlight && n <= 3 ? ': ${names.join(', ')}' : '';
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -199,9 +211,19 @@ class _GroupCard extends StatelessWidget {
         child: ExpansionTile(
           shape: const Border(),
           collapsedShape: const Border(),
-          leading: Icon(
-            ok ? Icons.check_rounded : Icons.close_rounded,
-            color: color,
+          leading: Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: radarColor.withValues(alpha: 0.22),
+              border: Border.all(color: radarColor, width: 2),
+            ),
+            child: Icon(
+              ok ? Icons.check_rounded : Icons.close_rounded,
+              color: ok ? radarColor : color,
+              size: 16,
+            ),
           ),
           title: ok
               ? Column(

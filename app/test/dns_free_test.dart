@@ -139,9 +139,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sunucular farklı cevap veriyor'), findsOneWidget);
     expect(find.text('10.20.1.5'), findsOneWidget);
-    expect(find.text('1 sunucu · Cihazının DNS\'i'), findsOneWidget);
+    expect(find.text('1 sunucu: Cihazının DNS\'i'), findsOneWidget);
     expect(find.text('bulunamadı'), findsOneWidget);
-    expect(find.text('3 sunucu · Google, Cloudflare, Quad9'), findsOneWidget);
+    expect(find.text('3 sunucu: Google, Cloudflare, Quad9'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -166,6 +166,8 @@ void main() {
     expect(find.text('192.168.1.81 – 192.168.1.254'), findsOneWidget);
     expect(find.textContaining('1 sessiz cihaz'), findsOneWidget);
 
+    await tester.ensureVisible(find.textContaining('Dolu: yanıt veren'));
+    await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Dolu: yanıt veren'));
     await tester.pumpAndSettle();
     expect(find.text('192.168.1.80'), findsOneWidget);

@@ -44,7 +44,7 @@ class FreeIpView extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      Icons.event_available_rounded,
+                      Icons.grid_view_rounded,
                       color: stateColor(PortState.open),
                     ),
                     const SizedBox(width: 8),
@@ -67,10 +67,10 @@ class FreeIpView extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   [
-                    '$network · ${r.checked} adres',
+                    '$network, ${r.checked} adres',
                     '${r.responding.length} yanıt verdi',
                     if (r.silent.isNotEmpty) '${r.silent.length} sessiz cihaz',
-                  ].join(' · '),
+                  ].join(', '),
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 10),
@@ -107,6 +107,11 @@ class FreeIpView extends StatelessWidget {
             ),
           ),
         ),
+        if (r.checked <= AddressMap.maxCells) ...[
+          const SizedBox(height: 8),
+          AddressMap(result: r),
+        ],
+        if (ranges.isNotEmpty) const SizedBox(height: 8),
         if (ranges.isNotEmpty)
           Card(
             child: Padding(
@@ -229,6 +234,173 @@ class _AddressList extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Ağdaki her adres için bir kare: dolu, sessiz ama dolu, boş.
+/// Sonuç geldiğinde kareler adres sırasıyla bir kez dolar.
+class AddressMap extends StatelessWidget {
+  const AddressMap({super.key, required this.result});
+
+  final FreeIpResult result;
+
+  static const maxCells = 1024;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final rc = RadarColors.of(context);
+    final r = result;
+    final used = {for (final a in r.responding) a.value};
+    final silent = {for (final a in r.silent) a.value};
+    final all = [...r.responding, ...r.silent, ...r.free]
+      ..sort((a, b) => a.value.compareTo(b.value));
+    final reduce = MediaQuery.of(context).disableAnimations;
+    final perRow = all.length <= 64 ? 8 : 16;
+
+    Widget legend(Color fill, Color border, String text) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(color: border, width: 1.5),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(text, style: theme.textTheme.bodySmall),
+      ],
+    );
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: reduce ? 1 : 0, end: 1),
+              duration: Duration(milliseconds: reduce ? 0 : 900),
+              curve: Curves.easeOut,
+              builder: (context, t, _) {
+                // Satırlar adres sınırına hizalı: .0, .16, .32 …
+                final lead = all.isEmpty ? 0 : all.first.value % perRow;
+                final cells = <Widget>[
+                  for (var i = 0; i < lead; i++) const SizedBox.shrink(),
+                  for (final (i, a) in all.indexed)
+                    _cell(
+                      context,
+                      a,
+                      used.contains(a.value)
+                          ? 2
+                          : silent.contains(a.value)
+                          ? 1
+                          : 0,
+                      // Kare sırası geldiyse görünür.
+                      ((t * (all.length + 12) - i) / 12).clamp(0.0, 1.0),
+                      scheme,
+                      rc,
+                    ),
+                ];
+                final rows = (cells.length / perRow).ceil();
+                final labelStyle = theme.textTheme.labelSmall?.merge(
+                  monoStyle.copyWith(color: scheme.onSurfaceVariant),
+                );
+                return Column(
+                  children: [
+                    for (var row = 0; row < rows; row++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 34,
+                              child: Text(
+                                '.${(all.first.value - lead + row * perRow) & 0xFF}',
+                                style: labelStyle,
+                              ),
+                            ),
+                            for (var col = 0; col < perRow; col++)
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 3),
+                                  child: AspectRatio(
+                                    aspectRatio: 1,
+                                    child: row * perRow + col < cells.length
+                                        ? cells[row * perRow + col]
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 16,
+              runSpacing: 6,
+              children: [
+                legend(rc.blip, rc.blip, 'Yanıt verdi'),
+                legend(
+                  rc.sweep.withValues(alpha: 0.35),
+                  rc.sweep,
+                  'Sessiz ama ağda',
+                ),
+                legend(Colors.transparent, scheme.outlineVariant, 'Boş'),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _cell(
+    BuildContext context,
+    Ipv4 a,
+    int kind,
+    double shown,
+    ColorScheme scheme,
+    RadarColors rc,
+  ) {
+    final name = result.names['$a']?.name;
+    final (fill, border) = switch (kind) {
+      2 => (rc.blip, rc.blip),
+      1 => (rc.sweep.withValues(alpha: 0.35), rc.sweep),
+      _ => (Colors.transparent, scheme.outlineVariant),
+    };
+    return Tooltip(
+      message: [
+        '$a',
+        ?name,
+        switch (kind) {
+          2 => 'yanıt verdi',
+          1 => 'sessiz ama ağda',
+          _ => 'boş görünüyor',
+        },
+      ].join('\n'),
+      child: Transform.scale(
+        scale: 0.4 + 0.6 * shown,
+        child: Opacity(
+          opacity: shown,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: BorderRadius.circular(3),
+              border: Border.all(color: border, width: 1.5),
+            ),
+          ),
         ),
       ),
     );
