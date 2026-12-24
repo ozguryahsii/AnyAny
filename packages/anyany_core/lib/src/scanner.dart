@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'ipv4.dart';
 import 'models.dart';
@@ -23,6 +24,7 @@ class ScanOptions {
     this.grabBanners = true,
     this.resolveHostnames = true,
     this.discoveryPorts = defaultDiscoveryPorts,
+    this.discoveryWakeDelay = const Duration(milliseconds: 2500),
   });
 
   /// Aynı anda açık tutulacak en fazla bağlantı sayısı.
@@ -39,6 +41,11 @@ class ScanOptions {
   /// ICMP kullanılamadığı için canlılık bu portlara TCP bağlantısıyla
   /// anlaşılır. Port açık VEYA bağlantı reddedildi (RST) ise host canlıdır.
   final List<int> discoveryPorts;
+
+  /// Uyuyan cihazlar (telefonlar, akıllı cihazlar) ilk ARP sorusuna geç
+  /// cevap verir. Keşif önce her adrese bir uyandırma bağlantısı gönderir,
+  /// asıl soruları bu süre dolduktan sonra sorar.
+  final Duration discoveryWakeDelay;
 
   static const defaultDiscoveryPorts = [
     80, 443, 22, 445, 139, 135, 3389, 8080, 53, 62078, 5000, 9100, 554, 8443, //
@@ -86,10 +93,17 @@ class ScanFailed extends ScanEvent {
   final String message;
 }
 
+typedef PortProbe = Future<PortResult> Function(
+    InternetAddress address, int port, Duration timeout);
+
 class Scanner {
-  Scanner([this.options = const ScanOptions()]);
+  Scanner([this.options = const ScanOptions(), PortProbe? probe])
+      : _probe = probe ?? probePort;
 
   final ScanOptions options;
+
+  /// Keşifte kullanılan bağlantı denemesi; testler sahte ağ verir.
+  final PortProbe _probe;
   bool _cancelled = false;
 
   bool get isCancelled => _cancelled;
@@ -276,6 +290,11 @@ class Scanner {
   }
 
   /// TCP tabanlı canlı host keşfi.
+  ///
+  /// Uyuyan cihazlar ilk ARP sorusuna geç cevap verir; tek seferlik bir
+  /// denemede "yok" sayılır, ikinci taramada bulunurlardı. Bu yüzden adresler
+  /// 256'lık gruplar halinde işlenir: önce her adrese tek bir uyandırma
+  /// bağlantısı, [ScanOptions.discoveryWakeDelay] dolunca asıl sorular.
   Future<List<HostResult>> _discover(
     List<Ipv4> addresses,
     Map<String, HostResult> hosts,
@@ -289,18 +308,49 @@ class Scanner {
     final alive = <HostResult>[];
     progress(ScanPhase.discovery, 0, addresses.length, force: true);
 
-    await _pool<Ipv4>(addresses, hostConcurrency, (ip) async {
-      final address = InternetAddress(ip.toString());
-      final isAlive = await _anyResponds(address, probes);
-      done++;
-      if (isAlive && !_cancelled) {
-        final h = HostResult(address: ip.toString());
-        hosts[h.address] = h;
-        alive.add(h);
-        emit(HostUpdated(h));
+    void found(Ipv4 ip) {
+      final h = HostResult(address: ip.toString());
+      hosts[h.address] = h;
+      alive.add(h);
+      emit(HostUpdated(h));
+    }
+
+    const chunkSize = 256;
+    for (var i = 0; i < addresses.length && !_cancelled; i += chunkSize) {
+      final chunk =
+          addresses.sublist(i, math.min(i + chunkSize, addresses.length));
+      final wakeStart = DateTime.now();
+      final pending = <Ipv4>[];
+
+      // Uyandırma: adres başına tek bağlantı. Cevap veren zaten canlıdır.
+      await _pool<Ipv4>(chunk, options.concurrency, (ip) async {
+        final r = await _probe(InternetAddress(ip.toString()), probes.first,
+            options.discoveryTimeout);
+        if (_cancelled) return;
+        if (r.state != PortState.filtered) {
+          found(ip);
+          done++;
+          progress(ScanPhase.discovery, done, addresses.length);
+        } else {
+          pending.add(ip);
+        }
+      });
+
+      final left =
+          options.discoveryWakeDelay - DateTime.now().difference(wakeStart);
+      if (left > Duration.zero && !_cancelled && pending.isNotEmpty) {
+        await Future<void>.delayed(left);
       }
-      progress(ScanPhase.discovery, done, addresses.length);
-    });
+
+      pending.sort();
+      await _pool<Ipv4>(pending, hostConcurrency, (ip) async {
+        final isAlive =
+            await _anyResponds(InternetAddress(ip.toString()), probes);
+        done++;
+        if (isAlive && !_cancelled) found(ip);
+        progress(ScanPhase.discovery, done, addresses.length);
+      });
+    }
     alive.sort((a, b) => a.compareByAddress(b));
     return alive;
   }
@@ -310,7 +360,7 @@ class Scanner {
     final completer = Completer<bool>();
     var pending = ports.length;
     for (final port in ports) {
-      probePort(address, port, options.discoveryTimeout).then((r) {
+      _probe(address, port, options.discoveryTimeout).then((r) {
         pending--;
         if (completer.isCompleted) return;
         if (r.state != PortState.filtered) {
