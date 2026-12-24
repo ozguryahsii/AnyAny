@@ -291,10 +291,16 @@ class _TechRow extends StatelessWidget {
             ),
           ),
           if (installed && vulneMobilUri(tech) != null)
-            TextButton.icon(
-              style: TextButton.styleFrom(
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
                 visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                foregroundColor: scheme.primary,
+                // Belli belirsiz çerçeve: düğme olduğu anlaşılsın, göze batmasın.
+                side: BorderSide(color: scheme.primary.withValues(alpha: 0.35)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
               onPressed: () => VulneMobil.instance.open(context, tech),
               icon: const Icon(Icons.shield_outlined, size: 18),
