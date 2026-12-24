@@ -5,11 +5,13 @@ import 'settings.dart';
 import 'shell.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'vulnemobil.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = await AppSettings.load();
   final store = await SavedStore.open();
+  VulneMobil.instance.start();
   runApp(AnyAnyApp(settings: settings, store: store));
 }
 

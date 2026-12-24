@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../theme.dart';
+import '../vulnemobil.dart';
 
 /// Risk seviyesi rozeti; tıklanınca açıklamayı gösterir.
 class RiskChip extends StatelessWidget {
@@ -196,6 +197,7 @@ class _ServiceDetails extends StatelessWidget {
         ),
       );
     }
+    if (s != null && s.techs.isNotEmpty) lines.add(TechList(techs: s.techs));
     if (lines.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 6),
@@ -204,6 +206,100 @@ class _ServiceDetails extends StatelessWidget {
         children: [
           for (final l in lines)
             Padding(padding: const EdgeInsets.only(top: 2), child: l),
+        ],
+      ),
+    );
+  }
+}
+
+/// Yanıttan anlaşılan yazılımlar. VulneMobil yüklüyse her birinin yanında
+/// "VulneMobil ile incele" düğmesi çıkar.
+class TechList extends StatelessWidget {
+  const TechList({super.key, required this.techs});
+  final List<Tech> techs;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: VulneMobil.instance.installed,
+      builder: (context, installed, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final t in techs) _TechRow(tech: t, installed: installed),
+        ],
+      ),
+    );
+  }
+}
+
+class _TechRow extends StatelessWidget {
+  const _TechRow({required this.tech, required this.installed});
+  final Tech tech;
+  final bool installed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final small = theme.textTheme.bodySmall?.copyWith(
+      color: scheme.onSurfaceVariant,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.layers_rounded, size: 14, color: scheme.primary),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: tech.name,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        const TextSpan(text: '  '),
+                        if (tech.version != null)
+                          TextSpan(
+                            text: tech.version,
+                            style: monoStyle.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          )
+                        else
+                          TextSpan(text: 'sürüm gizli', style: small),
+                        if (tech.distro != null)
+                          TextSpan(text: '  ${tech.distro}', style: small),
+                      ],
+                    ),
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (installed && vulneMobilUri(tech) != null)
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: () => VulneMobil.instance.open(context, tech),
+              icon: const Icon(Icons.shield_outlined, size: 18),
+              label: const Text('VulneMobil ile incele'),
+            ),
         ],
       ),
     );

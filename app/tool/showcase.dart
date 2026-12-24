@@ -1,12 +1,15 @@
-// Sadece ekran görüntüsü için: DNS ve Boş IP ekranlarını örnek veriyle çizer.
+// Sadece ekran görüntüsü için: DNS, Boş IP ve yazılım sürümü ekranlarını
+// örnek veriyle çizer. SHOW=tech, 127.0.0.5 üzerindeki sahte servisleri tarar.
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:anyany/theme.dart';
+import 'package:anyany/vulnemobil.dart';
 import 'package:anyany/widgets/app_bar.dart';
 import 'package:anyany/widgets/dns_view.dart';
 import 'package:anyany/widgets/free_ip_view.dart';
 import 'package:anyany/widgets/radar.dart';
+import 'package:anyany/widgets/results.dart';
 import 'package:anyany_core/anyany_core.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,9 +23,11 @@ class _Show extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: buildTheme(light ? Brightness.light : Brightness.dark),
-      home: Platform.environment['SHOW'] == 'free'
-          ? const _Free()
-          : const _Dns(),
+      home: switch (Platform.environment['SHOW']) {
+        'free' => const _Free(),
+        'tech' => const _Tech(),
+        _ => const _Dns(),
+      },
     );
   }
 }
@@ -180,4 +185,39 @@ class _Free extends StatelessWidget {
       const SizedBox(height: 40),
     ]);
   }
+}
+
+class _Tech extends StatefulWidget {
+  const _Tech();
+  @override
+  State<_Tech> createState() => _TechState();
+}
+
+class _TechState extends State<_Tech> {
+  HostResult? _host;
+
+  @override
+  void initState() {
+    super.initState();
+    VulneMobil.instance.installed.value = true;
+    _scan();
+  }
+
+  Future<void> _scan() async {
+    final address = InternetAddress('127.0.0.5');
+    final h = HostResult(address: address.address, hostname: 'kurumsal.ornek');
+    for (final port in [21, 22, 80, 3306]) {
+      final r = await probePort(address, port, const Duration(seconds: 1));
+      if (r.state != PortState.open) continue;
+      r.service = await grabService(address, port);
+      h.ports.add(r);
+    }
+    setState(() => _host = h);
+  }
+
+  @override
+  Widget build(BuildContext context) => _page(context, [
+    const SizedBox(height: 12),
+    if (_host != null) HostCard(host: _host!, initiallyExpanded: true),
+  ]);
 }

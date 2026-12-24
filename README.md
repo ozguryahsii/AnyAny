@@ -42,6 +42,14 @@ Aynı kutuya yazdığın şeye göre uygun düğmeler etkinleşir:
 - **Boş IP bul** (ağ yazınca ya da kutu boşken): ağı tarar ve yanıt vermeyen adresleri aralıklar hâlinde listeler, tek tuşla kopyalanır. Dolu adreslerin yanında cihaz adı görünür. Yanıt vermeyen adreslere ayrıca mDNS ve NetBIOS ile sorulur; macOS/Windows'ta işletim sisteminin ARP tablosuna da bakılır. Böylece TCP'ye cevap vermeyen ama ağda görünen cihazlar boş sayılmaz.
 - **Cihaz adları** (tüm platformlar, ağ taramasında da): önce ters DNS, bulunamazsa cihaza doğrudan mDNS (Bonjour: Apple cihazlar, yazıcılar…), sonra NetBIOS (Windows PC, NAS) sorulur. *Yanıt vermemek kesin boş olmak demek değildir* (kapalı cihazlar); IP vermeden önce modem/DHCP listesine de bak.
 
+### Yazılım ve sürüm
+
+Tara, açık portlarda sunucunun kendini nasıl tanıttığına bakar ve yazılımı sürümüyle gösterir: `OpenSSH 9.6p1 ubuntu`, `nginx 1.18.0`, `PHP 7.4.3`, `WordPress 6.4.2`, `MariaDB 10.6.12` gibi. IP ile de site adresiyle de çalışır (`https://ornek.com/sayfa` yazılırsa site taranır, yol yok sayılır).
+
+- Bakılan yerler: SSH/FTP/SMTP/IMAP karşılama satırları, HTTP başlıkları (`Server`, `X-Powered-By`, çerezler), ana sayfanın ilk 64 KB'ı (`generator`, script yolları) ve MySQL/MariaDB el sıkışması. Ana sayfa aynı sunucuda başka bir yola yönlendiriyorsa o sayfa bir kez açılır; başka sunucuya gidilmez.
+- Sürüm, sunucunun kendi söylediğidir. Gizlenmişse "sürüm gizli" yazar. Dağıtımlar (Ubuntu, Debian, RHEL) güvenlik yamalarını sürüm numarasını değiştirmeden ekleyebilir.
+- AnyAny güvenlik açığı göstermez. [VulneMobil](https://github.com/ozguryahsii/VulneMobil) yüklüyse her yazılımın yanında **VulneMobil ile incele** düğmesi çıkar ve VulneMobil o ürün ve sürümle açılır. Bağlantıya yalnız ürün adı, sürüm ve dağıtım konur; taranan adres, IP, host adı, port ve karşılama metni konmaz. Biçim: VulneMobil `docs/ANYANY.md`; ortak ürün listesi: [contracts/anyany-products.json](contracts/anyany-products.json).
+
 ### Kayıtlı Taramalar
 
 Hızlı Tarama aklına geleni denediğin yer; **Kayıtlı Taramalar** ise arada bir girip "Tara"ya bastığın, düzenli kontrol ettiğin ağlar ve sunucular içindir (zamanlanmış değil, elle).
@@ -97,6 +105,8 @@ değilse betik ne yapman gerektiğini yazıp durur. Xcode'dan kurmak istersen: `
   Yanlışlıkla reddettiysen: **Ayarlar → Gizlilik ve Güvenlik → Yerel Ağ → AnyAny**.
 - Uygulama kimliği "başka bir hesapta kayıtlı" hatası çıkarsa:
   `ANYANY_BUNDLE_ID=com.adin.anyany ./scripts/ios-xcode.sh`
+
+**Simülatörde denemek** (kablo ve Apple hesabı gerekmez): `./scripts/ios-simulator.sh`. Açık bir iPhone simülatörü varsa ona, yoksa en yeni iOS'taki ilk iPhone'a kurar; VulneMobil'in `scripts/iphone.sh --simulator` komutu da aynı simülatörü seçer.
 
 > iPhone'da tarama, uygulama ön plandayken çalışır; ekran kilitlenir veya başka uygulamaya geçersen durur.
 

@@ -10,6 +10,8 @@
 /// * `192.168.1.0/24`         -> ağ taraması (CIDR)
 /// * `192.168.1.10-50`        -> ağ taraması (aralık)
 /// * `192.168.1.10-192.168.1.50`
+/// * `https://ornek.com/sayfa` -> tek host port taraması (yol yok sayılır)
+/// * `https://ornek.com:8443`  -> tek port kontrolü
 library;
 
 import 'ipv4.dart';
@@ -72,6 +74,35 @@ class TargetSpec {
   /// Bu kadar adresin üzerindeki ağ taramaları reddedilir (/16).
   static const maxNetworkSize = 65536;
 
+  /// Web adresini "host" ya da "host:port" biçimine indirir. Adres değilse
+  /// null döner.
+  static String? _stripUrl(String input) {
+    if (RegExp(r'^[a-zA-Z][a-zA-Z0-9+.\-]*://').hasMatch(input)) {
+      final uri = Uri.tryParse(input);
+      if (uri == null || uri.host.isEmpty) {
+        throw const FormatException('Geçersiz adres (örn. https://ornek.com)');
+      }
+      final host = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
+      final explicitPort =
+          RegExp(r'^[^/]*://(?:[^@/]*@)?(?:\[[^\]]*\]|[^:/]*):\d+')
+              .hasMatch(input);
+      return explicitPort ? '$host:${uri.port}' : host;
+    }
+    // "ornek.com/sayfa": yolu at. CIDR (192.168.1.0/24) dokunulmaz.
+    final slash = input.indexOf('/');
+    if (slash > 0) {
+      final head = input.substring(0, slash);
+      if (RegExp(r'[a-zA-Z]').hasMatch(head) && !head.contains(':')) {
+        return head;
+      }
+      if (RegExp(r'^[a-zA-Z0-9.\-]+:\d+$').hasMatch(head) &&
+          RegExp(r'[a-zA-Z]').hasMatch(head)) {
+        return head;
+      }
+    }
+    return null;
+  }
+
   static TargetSpec parse(String raw) {
     final input = raw.trim();
     if (input.isEmpty) {
@@ -80,6 +111,8 @@ class TargetSpec {
     if (RegExp(r'\s').hasMatch(input)) {
       throw const FormatException('Hedef boşluk içeremez');
     }
+    final fromUrl = _stripUrl(input);
+    if (fromUrl != null) return parse(fromUrl);
 
     // CIDR: 192.168.1.0/24
     if (input.contains('/')) {

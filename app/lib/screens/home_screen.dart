@@ -337,7 +337,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onSubmitted: (_) => running ? null : _start(),
       decoration: InputDecoration(
         labelText: 'Hedef',
-        hintText: 'IP, DNS, IP:port, 192.168.1.0/24 … ya da boş bırak',
+        hintText: 'IP, site adresi, IP:port, 192.168.1.0/24 … ya da boş bırak',
         prefixIcon: const Icon(Icons.travel_explore_rounded),
         suffixIcon: _target.text.isEmpty
             ? null

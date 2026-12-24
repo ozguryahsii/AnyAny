@@ -1,6 +1,6 @@
 # VulneMobil: AnyAny'den gelen "incele" bağlantısı
 
-Bu belge VulneMobil oturumunda yapılacak geliştirmeyi anlatır. AnyAny tarafı bu iş bittikten sonra buna uyarlanacak.
+> **Durum (24 Aralık 2026):** VulneMobil tarafı tamamlandı. Kesinleşen biçim VulneMobil deposundaki `docs/ANYANY.md` belgesindedir; ortak ürün listesi bu depoda [contracts/anyany-products.json](../contracts/anyany-products.json). AnyAny tarafında bağlantı `app/lib/vulnemobil.dart`, tespit `packages/anyany_core/lib/src/tech.dart` içindedir. Aşağıdaki metin VulneMobil oturumuna verilen ilk talimattır, tarihçe olarak duruyor.
 
 ## Amaç
 

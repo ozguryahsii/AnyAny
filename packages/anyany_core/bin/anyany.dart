@@ -182,4 +182,8 @@ void _printService(PortResult p, {String indent = '  '}) {
   if (s == null) return;
   if (s.banner != null) stdout.writeln('$indent${s.banner}');
   if (s.tls != null) stdout.writeln('$indent${s.tls!.summary()}');
+  for (final t in s.techs) {
+    stdout
+        .writeln('$indent${t.version == null ? '${t.name} (sürüm gizli)' : t}');
+  }
 }

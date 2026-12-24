@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'models.dart';
 import 'ports.dart';
+import 'tech.dart';
 
 const _refusedCodes = {61, 111, 10061}; // macOS/iOS, Linux/Android, Windows
 const _resourceCodes = {24, 23, 55, 105, 10024, 10055}; // EMFILE/ENFILE/ENOBUFS
@@ -97,27 +98,45 @@ Future<ServiceInfo?> _grabPlain(
   String? hostName,
   Duration timeout,
 ) async {
+  final host = hostName ?? address.address;
   final socket = await Socket.connect(address, port, timeout: timeout);
+  List<int> data;
   try {
     final reader = _Reader(socket);
-    List<int> data;
     if (httpPorts.contains(port)) {
-      socket.add(_httpHead(hostName ?? address.address));
-      data = await reader.read(timeout);
+      socket.add(_httpGet(host, '/'));
+      data = await reader.readAll(timeout);
     } else {
       // Önce sunucunun kendini tanıtmasını bekle (SSH, FTP, SMTP...).
       data = await reader.read(timeout);
       if (data.isEmpty) {
         // Sessiz kaldıysa HTTP olabilir.
-        socket.add(_httpHead(hostName ?? address.address));
-        data = await reader.read(timeout);
+        socket.add(_httpGet(host, '/'));
+        data = await reader.readAll(timeout);
       }
     }
-    if (data.isEmpty) return null;
-    return identify(port, data);
   } finally {
     socket.destroy();
   }
+  if (data.isEmpty) return null;
+  final info = identify(port, data);
+  if (info.name != 'http') return info;
+  final more = await _followRedirect(
+    data,
+    host,
+    port,
+    tls: false,
+    open: () => Socket.connect(address, port, timeout: timeout),
+    timeout: timeout,
+  );
+  return more.isEmpty
+      ? info
+      : ServiceInfo(
+          name: info.name,
+          banner: info.banner,
+          tls: info.tls,
+          techs: mergeTechs(info.techs, more),
+        );
 }
 
 Future<ServiceInfo?> _grabTls(
@@ -126,65 +145,157 @@ Future<ServiceInfo?> _grabTls(
   String? hostName,
   Duration timeout,
 ) async {
-  final raw = await Socket.connect(address, port, timeout: timeout);
-  SecureSocket? socket;
+  final host = hostName ?? address.address;
+  Future<SecureSocket> open() async {
+    final raw = await Socket.connect(address, port, timeout: timeout);
+    try {
+      return await SecureSocket.secure(
+        raw,
+        host: host,
+        onBadCertificate: (_) => true,
+      ).timeout(timeout * 2);
+    } catch (_) {
+      raw.destroy();
+      rethrow;
+    }
+  }
+
+  final socket = await open();
+  TlsInfo? tls;
+  String? banner;
+  String? name = serviceNameForPort(port);
+  var techs = const <Tech>[];
+  final isHttp = _httpOverTlsPorts.contains(port);
+  List<int> data = const [];
   try {
-    socket = await SecureSocket.secure(
-      raw,
-      host: hostName ?? address.address,
-      onBadCertificate: (_) => true,
-    ).timeout(timeout * 2);
     final cert = socket.peerCertificate;
-    final tls = cert == null
+    tls = cert == null
         ? null
         : TlsInfo(
             subject: cert.subject,
             issuer: cert.issuer,
             validUntil: cert.endValidity,
           );
-    String? banner;
-    String? name = serviceNameForPort(port);
-    if (_httpOverTlsPorts.contains(port)) {
-      socket.add(_httpHead(hostName ?? address.address));
-      final data = await _Reader(socket).read(timeout);
-      if (data.isNotEmpty) {
-        final info = identify(port, data);
-        banner = info.banner;
-        name = info.name == 'http' ? 'https' : info.name;
-      }
+    final reader = _Reader(socket);
+    if (isHttp) {
+      socket.add(_httpGet(host, '/'));
+      data = await reader.readAll(timeout);
     } else {
-      final data = await _Reader(socket).read(timeout);
-      if (data.isNotEmpty) {
-        final info = identify(port, data);
-        banner = info.banner;
-        name = info.name;
-      }
+      data = await reader.read(timeout);
     }
-    return ServiceInfo(name: name, banner: banner, tls: tls);
   } finally {
-    socket?.destroy();
-    raw.destroy();
+    socket.destroy();
+  }
+  if (data.isNotEmpty) {
+    final info = identify(port, data);
+    banner = info.banner;
+    techs = info.techs;
+    name = isHttp && info.name == 'http' ? 'https' : info.name;
+    if (info.name == 'http') {
+      final more = await _followRedirect(data, host, port,
+          tls: true, open: open, timeout: timeout);
+      techs = mergeTechs(techs, more);
+    }
+  }
+  return ServiceInfo(name: name, banner: banner, tls: tls, techs: techs);
+}
+
+/// Aynı sunucuda başka bir sayfaya yönlendiriyorsa (ör. "/" -> "/tr/")
+/// o sayfayı bir kez açıp yazılım ipuçlarını toplar. Başka bir sunucuya
+/// gidilmez.
+Future<List<Tech>> _followRedirect(
+  List<int> data,
+  String host,
+  int port, {
+  required bool tls,
+  required Future<Socket> Function() open,
+  required Duration timeout,
+}) async {
+  final path = sameHostRedirect(latin1.decode(data, allowInvalid: true), host,
+      port: port, tls: tls);
+  if (path == null) return const [];
+  try {
+    final socket = await open();
+    try {
+      final reader = _Reader(socket);
+      socket.add(_httpGet(host, path));
+      final more = await reader.readAll(timeout);
+      return more.isEmpty
+          ? const []
+          : detectTechs(latin1.decode(more, allowInvalid: true));
+    } finally {
+      socket.destroy();
+    }
+  } catch (_) {
+    return const [];
   }
 }
 
-List<int> _httpHead(String host) => ascii.encode(
-    'HEAD / HTTP/1.0\r\nHost: $host\r\nUser-Agent: AnyAny\r\nConnection: close\r\n\r\n');
+/// 3xx yanıtındaki Location aynı sunucuyu gösteriyorsa yolunu döner.
+String? sameHostRedirect(String response, String host,
+    {required int port, required bool tls}) {
+  if (!RegExp(r'^HTTP/\S+\s+30[1278]\b').hasMatch(response)) return null;
+  final loc =
+      RegExp(r'^location:\s*(\S+)', caseSensitive: false, multiLine: true)
+          .firstMatch(response)
+          ?.group(1);
+  if (loc == null) return null;
+  final base =
+      Uri(scheme: tls ? 'https' : 'http', host: host, port: port, path: '/');
+  final Uri target;
+  try {
+    target = base.resolve(loc);
+  } catch (_) {
+    return null;
+  }
+  if (target.host.toLowerCase() != host.toLowerCase() ||
+      target.scheme != base.scheme ||
+      target.port != port) {
+    return null;
+  }
+  final path = target.hasQuery ? '${target.path}?${target.query}' : target.path;
+  if (path.isEmpty || path == '/' || path.length > 512) return null;
+  if (RegExp(r'[\x00-\x20\x7f]').hasMatch(path)) return null;
+  return path;
+}
+
+List<int> _httpGet(String host, String path) => latin1.encode(
+    'GET $path HTTP/1.0\r\nHost: ${_hostHeader(host)}\r\nUser-Agent: AnyAny\r\n'
+    'Accept: text/html,*/*\r\nConnection: close\r\n\r\n');
+
+String _hostHeader(String host) =>
+    host.contains(':') && !host.startsWith('[') ? '[$host]' : host;
+
+/// Sayfanın en çok bu kadarı okunur.
+const _maxResponse = 65536;
 
 /// Soketten gelen ilk baytları sınırlı süre ve boyutta toplar.
 class _Reader {
   _Reader(Stream<List<int>> stream) {
     stream.listen(
       (chunk) {
-        _buf.addAll(chunk);
-        if (_buf.length >= 4096) _wake();
+        if (_buf.length < _maxResponse) _buf.addAll(chunk);
+        if (_buf.length >= _maxResponse) {
+          _done = true;
+          _wake();
+        } else if (_buf.length >= 4096) {
+          _wake();
+        }
       },
-      onDone: _wake,
-      onError: (_) => _wake(),
+      onDone: () {
+        _done = true;
+        _wake();
+      },
+      onError: (_) {
+        _done = true;
+        _wake();
+      },
       cancelOnError: true,
     );
   }
 
   final _buf = <int>[];
+  var _done = false;
   Completer<void>? _waiter;
   int _consumed = 0;
 
@@ -210,10 +321,44 @@ class _Reader {
     _consumed = _buf.length;
     return out;
   }
+
+  /// Bağlantı kapanana, [_maxResponse] dolana ya da süre bitene kadar okur.
+  /// Veri geldikçe süre uzar ama toplam [timeout]'un üç katını geçmez.
+  Future<List<int>> readAll(Duration timeout) async {
+    final hard = DateTime.now().add(timeout * 3);
+    var idle = DateTime.now().add(timeout);
+    var seen = _buf.length;
+    while (!_done) {
+      final now = DateTime.now();
+      if (now.isAfter(hard) || now.isAfter(idle)) break;
+      _waiter = Completer<void>();
+      await _waiter!.future
+          .timeout(const Duration(milliseconds: 100), onTimeout: () {});
+      if (_buf.length > seen) {
+        seen = _buf.length;
+        idle = DateTime.now().add(const Duration(milliseconds: 800));
+      }
+    }
+    final out = _buf.sublist(_consumed);
+    _consumed = _buf.length;
+    return out;
+  }
 }
 
 /// Ham yanıttan servis adı ve okunabilir banner çıkarır.
 ServiceInfo identify(int port, List<int> data) {
+  final mysql = mysqlHandshakeTech(data);
+  if (mysql != null) {
+    return ServiceInfo(name: 'mysql', banner: mysql.toString(), techs: [mysql]);
+  }
+  final info = _identify(port, data);
+  final techs = detectTechs(latin1.decode(data, allowInvalid: true));
+  return techs.isEmpty
+      ? info
+      : ServiceInfo(name: info.name, banner: info.banner, techs: techs);
+}
+
+ServiceInfo _identify(int port, List<int> data) {
   final text = latin1.decode(data, allowInvalid: true);
   final firstLine = _clean(text.split(RegExp(r'\r?\n')).first);
   final lower = text.toLowerCase();

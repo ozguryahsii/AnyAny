@@ -1,5 +1,6 @@
 import 'ipv4.dart';
 import 'risk.dart';
+import 'tech.dart';
 
 enum PortState {
   open('Açık'),
@@ -11,7 +12,7 @@ enum PortState {
 }
 
 class ServiceInfo {
-  const ServiceInfo({this.name, this.banner, this.tls});
+  const ServiceInfo({this.name, this.banner, this.tls, this.techs = const []});
 
   /// Tahmini servis adı (ör. "ssh", "http").
   final String? name;
@@ -22,18 +23,26 @@ class ServiceInfo {
   /// TLS sertifikası özeti (varsa).
   final TlsInfo? tls;
 
+  /// Yanıttan anlaşılan yazılımlar ve sürümleri.
+  final List<Tech> techs;
+
   factory ServiceInfo.fromJson(Map<String, Object?> j) => ServiceInfo(
         name: j['name'] as String?,
         banner: j['banner'] as String?,
         tls: j['tls'] == null
             ? null
             : TlsInfo.fromJson((j['tls']! as Map).cast<String, Object?>()),
+        techs: [
+          for (final t in (j['techs'] as List? ?? const []))
+            Tech.fromJson((t as Map).cast<String, Object?>()),
+        ],
       );
 
   Map<String, Object?> toJson() => {
         if (name != null) 'name': name,
         if (banner != null) 'banner': banner,
         if (tls != null) 'tls': tls!.toJson(),
+        if (techs.isNotEmpty) 'techs': [for (final t in techs) t.toJson()],
       };
 }
 

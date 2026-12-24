@@ -13,7 +13,15 @@ export 'src/names.dart';
 export 'src/network.dart';
 export 'src/ports.dart';
 export 'src/probe.dart'
-    show probePort, grabService, identify, reverseLookup, resolveHost;
+    show
+        probePort,
+        grabService,
+        identify,
+        reverseLookup,
+        resolveHost,
+        sameHostRedirect;
+export 'src/products.dart';
 export 'src/risk.dart';
 export 'src/scanner.dart';
 export 'src/target.dart';
+export 'src/tech.dart';
