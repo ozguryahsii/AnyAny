@@ -235,32 +235,43 @@ void main() {
     expect(const ServiceInfo(name: 'x').toJson().containsKey('techs'), isFalse);
   });
 
-  group('aynı sunucuya yönlendirme', () {
-    String r(String loc) => 'HTTP/1.1 301 Moved\r\nLocation: $loc\r\n\r\n';
-    test('göreli ve aynı host', () {
-      expect(sameHostRedirect(r('/tr/'), 'ornek.com', port: 443, tls: true),
-          '/tr/');
-      expect(
-          sameHostRedirect(r('https://ornek.com/giris?x=1'), 'ornek.com',
-              port: 443, tls: true),
-          '/giris?x=1');
+  group('yönlendirme izleme', () {
+    String r(String loc, [String code = '301']) =>
+        'HTTP/1.1 $code Moved\r\nLocation: $loc\r\n\r\n';
+    final home = Uri.parse('https://ornek.com:443/');
+    String? t(String loc, {Uri? from, String origin = 'ornek.com'}) =>
+        redirectTarget(r(loc), from ?? home, origin: origin)?.toString();
+
+    test('aynı host, göreli yol', () {
+      expect(t('/tr/'), 'https://ornek.com/tr/');
+      expect(t('https://ornek.com/giris?x=1'), 'https://ornek.com/giris?x=1');
     });
-    test('başka host, şema ya da port izlenmez', () {
+    test('www eşi ve http -> https izlenir', () {
+      expect(t('https://www.ornek.com/'), 'https://www.ornek.com/');
       expect(
-          sameHostRedirect(r('https://www.ornek.com/'), 'ornek.com',
-              port: 443, tls: true),
-          isNull);
+          t('https://ornek.com/',
+              origin: 'www.ornek.com',
+              from: Uri.parse('https://www.ornek.com/')),
+          'https://ornek.com/');
+      expect(t('https://ornek.com/', from: Uri.parse('http://ornek.com/')),
+          'https://ornek.com/');
+    });
+    test('başka site, aynı adres ve 3xx olmayan yanıt izlenmez', () {
+      expect(t('https://kotu.example/'), isNull);
+      expect(t('https://cdn.ornek.com/'), isNull);
+      expect(t('https://ornek.com.kotu.example/'), isNull);
+      expect(t('/'), isNull);
+      expect(t('ftp://ornek.com/'), isNull);
       expect(
-          sameHostRedirect(r('https://ornek.com/'), 'ornek.com',
-              port: 80, tls: false),
-          isNull);
-      expect(
-          sameHostRedirect(r('/'), 'ornek.com', port: 80, tls: false), isNull);
-      expect(
-          sameHostRedirect('HTTP/1.1 200 OK\r\nLocation: /x\r\n\r\n', 'a',
-              port: 80, tls: false),
+          redirectTarget('HTTP/1.1 200 OK\r\nLocation: /x\r\n\r\n', home,
+              origin: 'ornek.com'),
           isNull);
     });
+  });
+
+  test('BIG-IP sürümsüz de gösterilir', () {
+    final t = detectTechs(http('Server: BigIP'));
+    expect(t.single, const Tech(product: 'F5 BIG-IP', name: 'F5 BIG-IP'));
   });
 
   group('web adresi hedefi', () {

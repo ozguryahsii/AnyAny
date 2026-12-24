@@ -198,6 +198,17 @@ class _ServiceDetails extends StatelessWidget {
       );
     }
     if (s != null && s.techs.isNotEmpty) lines.add(TechList(techs: s.techs));
+    if (s != null && s.techs.isEmpty && s.banner != null) {
+      lines.add(
+        Text(
+          hiddenSoftwareNote(s.banner!),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.outline,
+            fontStyle: FontStyle.italic,
+          ),
+        ),
+      );
+    }
     if (lines.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 6),
@@ -210,6 +221,23 @@ class _ServiceDetails extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Kartın üst satırındaki port numarasının rengi. Riskli portlar risk
+/// rengini, diğerleri nötr rengi alır; alttaki uyarılarla aynı anlamı taşır.
+Color headerPortColor(PortResult p, ColorScheme scheme) =>
+    p.risk != null ? riskColor(p.riskLevel, scheme) : scheme.onSurfaceVariant;
+
+/// Sunucu cevap verdi ama yazılımını söylemediyse gösterilen not.
+String hiddenSoftwareNote(String banner) {
+  final b = banner.toLowerCase();
+  if (b.startsWith('cloudflare')) {
+    return 'Cloudflare arkasında: asıl sunucunun yazılımı görünmüyor';
+  }
+  if (b.startsWith('akamai') || b.contains('cloudfront')) {
+    return 'CDN arkasında: asıl sunucunun yazılımı görünmüyor';
+  }
+  return 'Yazılımını ve sürümünü göstermiyor';
 }
 
 /// Yanıttan anlaşılan yazılımlar. VulneMobil yüklüyse her birinin yanında
@@ -409,9 +437,10 @@ class HostCard extends StatelessWidget {
                           style: theme.textTheme.bodySmall
                               ?.merge(monoStyle)
                               .copyWith(
-                                color: p.risk != null
-                                    ? riskColor(p.riskLevel, theme.colorScheme)
-                                    : theme.colorScheme.primary,
+                                // Riski olmayan port nötr renkte: renk yalnız
+                                // risk anlamına gelsin (sarı tema rengi orta
+                                // risk turuncusuyla karışıyordu).
+                                color: headerPortColor(p, theme.colorScheme),
                                 fontWeight: FontWeight.w600,
                               ),
                         ),

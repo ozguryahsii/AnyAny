@@ -151,4 +151,12 @@ void main() {
     expect(link, isNot(contains('10.20.30.40')));
     expect(link, isNot(contains('gizli-sunucu')));
   });
+
+  test('yazılım gizliyse not', () {
+    expect(
+      hiddenSoftwareNote('cloudflare (301 Moved Permanently)'),
+      startsWith('Cloudflare arkasında'),
+    );
+    expect(hiddenSoftwareNote('BigIP'), 'Yazılımını ve sürümünü göstermiyor');
+  });
 }

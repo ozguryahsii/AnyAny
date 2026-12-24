@@ -63,4 +63,51 @@ void main() {
       expect(find.text('nginx (200 OK)'), findsWidgets);
     });
   }
+
+  test('üst satır renkleri alttaki uyarılarla aynı anlamda', () {
+    for (final b in [Brightness.dark, Brightness.light]) {
+      final scheme = buildTheme(b).colorScheme;
+      final risky = {
+        RiskLevel.high,
+        RiskLevel.medium,
+        RiskLevel.low,
+      }.map((l) => riskColor(l, scheme)).toSet();
+      for (final p in _host().ports) {
+        final c = headerPortColor(p, scheme);
+        if (p.risk == null) {
+          // Riski olmayan port hiçbir risk rengine benzememeli.
+          expect(risky.contains(c), isFalse, reason: 'port ${p.port} ($b)');
+          expect(c, isNot(scheme.primary), reason: 'port ${p.port} ($b)');
+        } else {
+          expect(c, riskColor(p.riskLevel, scheme));
+        }
+      }
+    }
+  });
+
+  testWidgets('riskli portların uyarısı açılan listede görünür', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.dark),
+        home: Scaffold(
+          body: ListView(
+            children: [HostCard(host: _host(), initiallyExpanded: true)],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final p in _host().ports.where((p) => p.risk != null)) {
+      expect(
+        find.textContaining(p.risk!.title),
+        findsWidgets,
+        reason: 'port ${p.port}',
+      );
+    }
+  });
 }

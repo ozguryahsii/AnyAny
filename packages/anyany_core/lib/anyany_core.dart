@@ -19,7 +19,7 @@ export 'src/probe.dart'
         identify,
         reverseLookup,
         resolveHost,
-        sameHostRedirect;
+        redirectTarget;
 export 'src/products.dart';
 export 'src/risk.dart';
 export 'src/scanner.dart';

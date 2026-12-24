@@ -111,6 +111,13 @@ String? detectDistro(String text) {
   return null;
 }
 
+/// Ortak listede olmayan ama sürümsüz de olsa gösterilmeye değer ürünler.
+/// Bağlantıya bu adla (listede olmayan ad olarak) gider.
+const _appliances = {
+  'bigip': 'F5 BIG-IP',
+  'f5bigip': 'F5 BIG-IP',
+};
+
 class _Collector {
   final _items = <String, Tech>{};
 
@@ -119,8 +126,10 @@ class _Collector {
       {String? distro, bool allowUnknown = false, String? productId}) {
     final p = productId != null ? productById(productId) : matchProduct(raw);
     final v = cleanVersion(version);
-    final name = raw.trim();
-    if (p == null) {
+    var name = raw.trim();
+    final appliance = p == null ? _appliances[_norm(name)] : null;
+    if (appliance != null) name = appliance;
+    if (p == null && appliance == null) {
       if (!allowUnknown || v == null || !_nameOk.hasMatch(name)) return;
       if (RegExp(r'^\d').hasMatch(name)) return;
     }

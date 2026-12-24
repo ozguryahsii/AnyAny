@@ -121,14 +121,8 @@ Future<ServiceInfo?> _grabPlain(
   if (data.isEmpty) return null;
   final info = identify(port, data);
   if (info.name != 'http') return info;
-  final more = await _followRedirect(
-    data,
-    host,
-    port,
-    tls: false,
-    open: () => Socket.connect(address, port, timeout: timeout),
-    timeout: timeout,
-  );
+  final more = await _followRedirects(data, address, host, port,
+      tls: false, timeout: timeout);
   return more.isEmpty
       ? info
       : ServiceInfo(
@@ -192,71 +186,98 @@ Future<ServiceInfo?> _grabTls(
     techs = info.techs;
     name = isHttp && info.name == 'http' ? 'https' : info.name;
     if (info.name == 'http') {
-      final more = await _followRedirect(data, host, port,
-          tls: true, open: open, timeout: timeout);
+      final more = await _followRedirects(data, address, host, port,
+          tls: true, timeout: timeout);
       techs = mergeTechs(techs, more);
     }
   }
   return ServiceInfo(name: name, banner: banner, tls: tls, techs: techs);
 }
 
-/// Aynı sunucuda başka bir sayfaya yönlendiriyorsa (ör. "/" -> "/tr/")
-/// o sayfayı bir kez açıp yazılım ipuçlarını toplar. Başka bir sunucuya
-/// gidilmez.
-Future<List<Tech>> _followRedirect(
+/// Ana sayfa yönlendiriyorsa en çok üç adım izleyip yazılım ipuçlarını
+/// toplar. Yalnız aynı siteye gidilir: aynı host ya da onun "www." eşi
+/// (ornek.com <-> www.ornek.com). Başka bir siteye gidilmez.
+Future<List<Tech>> _followRedirects(
   List<int> data,
+  InternetAddress address,
   String host,
   int port, {
   required bool tls,
-  required Future<Socket> Function() open,
   required Duration timeout,
 }) async {
-  final path = sameHostRedirect(latin1.decode(data, allowInvalid: true), host,
-      port: port, tls: tls);
-  if (path == null) return const [];
-  try {
-    final socket = await open();
+  var techs = const <Tech>[];
+  var current =
+      Uri(scheme: tls ? 'https' : 'http', host: host, port: port, path: '/');
+  var response = latin1.decode(data, allowInvalid: true);
+  for (var hop = 0; hop < 3; hop++) {
+    final next = redirectTarget(response, current, origin: host);
+    if (next == null) break;
     try {
-      final reader = _Reader(socket);
-      socket.add(_httpGet(host, path));
-      final more = await reader.readAll(timeout);
-      return more.isEmpty
-          ? const []
-          : detectTechs(latin1.decode(more, allowInvalid: true));
-    } finally {
-      socket.destroy();
+      final target = next.host.toLowerCase() == host.toLowerCase()
+          ? address
+          : (await resolveHost(next.host)).first;
+      final bytes = await _fetch(target, next, timeout);
+      if (bytes.isEmpty) break;
+      response = latin1.decode(bytes, allowInvalid: true);
+      techs = mergeTechs(techs, detectTechs(response));
+      current = next;
+    } catch (_) {
+      break;
     }
-  } catch (_) {
-    return const [];
+  }
+  return techs;
+}
+
+Future<List<int>> _fetch(
+    InternetAddress address, Uri uri, Duration timeout) async {
+  final raw = await Socket.connect(address, uri.port, timeout: timeout);
+  Socket socket = raw;
+  try {
+    if (uri.scheme == 'https') {
+      socket = await SecureSocket.secure(
+        raw,
+        host: uri.host,
+        onBadCertificate: (_) => true,
+      ).timeout(timeout * 2);
+    }
+    final reader = _Reader(socket);
+    socket.add(_httpGet(
+        uri.host, uri.hasQuery ? '${uri.path}?${uri.query}' : uri.path));
+    return await reader.readAll(timeout);
+  } finally {
+    socket.destroy();
+    raw.destroy();
   }
 }
 
-/// 3xx yanıtındaki Location aynı sunucuyu gösteriyorsa yolunu döner.
-String? sameHostRedirect(String response, String host,
-    {required int port, required bool tls}) {
+/// 3xx yanıtının gösterdiği adres izlenebilirse onu döner: aynı host ya da
+/// [origin]'in "www." eşi, http veya https, ve [current]'tan farklı.
+Uri? redirectTarget(String response, Uri current, {required String origin}) {
   if (!RegExp(r'^HTTP/\S+\s+30[1278]\b').hasMatch(response)) return null;
   final loc =
       RegExp(r'^location:\s*(\S+)', caseSensitive: false, multiLine: true)
           .firstMatch(response)
           ?.group(1);
   if (loc == null) return null;
-  final base =
-      Uri(scheme: tls ? 'https' : 'http', host: host, port: port, path: '/');
   final Uri target;
   try {
-    target = base.resolve(loc);
+    target = current.resolve(loc);
   } catch (_) {
     return null;
   }
-  if (target.host.toLowerCase() != host.toLowerCase() ||
-      target.scheme != base.scheme ||
-      target.port != port) {
+  if (target.scheme != 'http' && target.scheme != 'https') return null;
+  final o = origin.toLowerCase();
+  final h = target.host.toLowerCase();
+  final bare = o.startsWith('www.') ? o.substring(4) : o;
+  if (h != o && h != bare && h != 'www.$bare') return null;
+  final path = target.path.isEmpty ? '/' : target.path;
+  final normalized = target.replace(path: path);
+  if (normalized.toString() == current.toString()) return null;
+  if (path.length > 512 ||
+      RegExp(r'[\x00-\x20\x7f]').hasMatch(target.toString())) {
     return null;
   }
-  final path = target.hasQuery ? '${target.path}?${target.query}' : target.path;
-  if (path.isEmpty || path == '/' || path.length > 512) return null;
-  if (RegExp(r'[\x00-\x20\x7f]').hasMatch(path)) return null;
-  return path;
+  return normalized;
 }
 
 List<int> _httpGet(String host, String path) => latin1.encode(
