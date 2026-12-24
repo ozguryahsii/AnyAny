@@ -59,7 +59,10 @@ if pick: print(pick["udid"], pick["name"])
 read -r sim sim_name <<<"$found"
 xcrun simctl boot "$sim" 2>/dev/null || true
 xcrun simctl bootstatus "$sim" > /dev/null || stop "Simülatör açılmadı: $sim_name. Simulator uygulamasını kapatıp betiği yeniden çalıştır."
-open -a Simulator --args -CurrentDeviceUDID "$sim"
+# Simulator, Xcode'un içindedir; hiç açılmamışsa macOS onu adıyla bulamaz.
+open -a Simulator --args -CurrentDeviceUDID "$sim" 2>/dev/null ||
+  open "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$sim" ||
+  echo "Simulator penceresi açılamadı; uygulama yine de simülatöre kurulacak."
 echo "Simülatör: $sim_name"
 
 say "4/4 Derleme ve kurulum"
